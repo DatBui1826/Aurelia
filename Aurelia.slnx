@@ -1,0 +1,8 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="Aurelia.App/Aurelia.App.csproj" />
+  <Project Path="Aurelia.Audio/Aurelia.Audio.csproj" />
+  <Project Path="Aurelia.Tests/Aurelia.Tests.csproj" />
+</Solution>

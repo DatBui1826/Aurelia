@@ -1,0 +1,41 @@
+<Window x:Class="Aurelia.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Aurelia">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="28" MaxWidth="680" Spacing="20">
+            <TextBlock Text="Aurelia" Style="{StaticResource TitleTextBlockStyle}" />
+            <Button x:Name="OpenButton" Content="Mở file trên máy"
+                Style="{StaticResource AccentButtonStyle}" Click="OpenClicked" />
+            <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="DriveButton" Content="Thử chọn FLAC từ Google Drive" Click="DriveClicked" />
+                    <Button x:Name="CancelDriveButton" Content="Hủy" Click="CancelDriveClicked"
+                        Visibility="Collapsed" />
+                </StackPanel>
+                <InfoBar x:Name="DriveNotice" IsClosable="False" IsOpen="False" />
+            </StackPanel>
+            <Border Padding="20" CornerRadius="12" BorderThickness="1"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="TrackTitle" Text="Chưa chọn bài hát"
+                        Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="FormatDetails" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <Slider x:Name="Timeline" Header="Vị trí phát" IsEnabled="False"
+                        SmallChange="1" LargeChange="5" StepFrequency="1"
+                        AutomationProperties.Name="Vị trí phát, tính bằng giây"
+                        ValueChanged="TimelineChanged" />
+                    <Grid>
+                        <TextBlock x:Name="Elapsed" Text="0:00" HorizontalAlignment="Left" />
+                        <TextBlock x:Name="Duration" Text="0:00" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Button x:Name="PlayButton" Content="Phát" IsEnabled="False"
+                        Click="PlayClicked" />
+                </StackPanel>
+            </Border>
+            <InfoBar x:Name="ErrorNotice" IsOpen="False" Severity="Error"
+                Title="Không thể phát nhạc" />
+        </StackPanel>
+    </ScrollViewer>
+</Window>

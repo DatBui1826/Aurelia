@@ -1,0 +1,7 @@
+.vs/
+bin/
+obj/
+TestResults/
+*.user
+client_secret*.json
+google-oauth-desktop.json
