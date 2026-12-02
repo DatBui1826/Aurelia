@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
             {
                 _player.Open(path);
                 ReleaseDriveFile();
+                _openedLyricsTrack = LyricsTrack.ForLocalFile(path);
                 _player.TogglePlayback();
             });
         });
@@ -152,6 +153,7 @@ public sealed partial class MainWindow : Window
         _updatingTimeline = true;
         Timeline.Maximum = Math.Max(1, track?.Duration.TotalSeconds ?? 0);
         _updatingTimeline = false;
+        RefreshLyricsTrack(track is null ? null : _openedLyricsTrack);
         UpdateEnabled();
     }
 
@@ -170,6 +172,7 @@ public sealed partial class MainWindow : Window
             _updatingTimeline = true;
             Timeline.Value = snapshot.Position.TotalSeconds;
             _updatingTimeline = false;
+            UpdateLyricsPosition(snapshot.Position);
             if (snapshot.Error is not null && snapshot.Error != _lastPlaybackError)
             {
                 _lastPlaybackError = snapshot.Error;
@@ -193,6 +196,7 @@ public sealed partial class MainWindow : Window
         PlayButton.IsEnabled = ready && _player.Track is not null;
         Timeline.IsEnabled = PlayButton.IsEnabled;
         UpdateDriveControls();
+        UpdateLyricsControls();
     }
 
     private void ShowError(Exception exception)

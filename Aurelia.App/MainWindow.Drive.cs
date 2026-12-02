@@ -130,6 +130,7 @@ public sealed partial class MainWindow
                     _playingCacheFile = cached;
                     cached = null;
                     _playingDriveName = track.Name;
+                    _openedLyricsTrack = LyricsTrack.ForDriveFile(track.AccountId, track.FileId);
                     _player.TogglePlayback();
                 }, cancellationToken), propagateError: true);
                 if (!_closing)

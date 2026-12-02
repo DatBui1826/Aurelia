@@ -53,6 +53,32 @@
             </Border>
             <InfoBar x:Name="ErrorNotice" IsOpen="False" Severity="Error"
                 Title="Không thể phát nhạc" />
+            <StackPanel x:Name="LyricsPanel" Spacing="8" Visibility="Collapsed">
+                <TextBlock Text="Lời bài hát" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="ChooseLyricsButton" Content="Chọn file lời (.lrc)" Click="ChooseLyricsClicked" />
+                    <CheckBox x:Name="LyricsAutoScroll" Content="Tự cuộn lời" IsChecked="True"
+                        Checked="LyricsAutoScrollChecked" />
+                </StackPanel>
+                <TextBlock x:Name="LyricsStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <ListView x:Name="LyricsLines" MaxHeight="240" Visibility="Collapsed"
+                    IsItemClickEnabled="True" ItemClick="LyricsLineClicked"
+                    AutomationProperties.Name="Lời đồng bộ. Chọn một dòng để tua.">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,4" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <StackPanel x:Name="LyricsTiming" Spacing="4" Visibility="Collapsed">
+                    <TextBlock x:Name="LyricsOffsetLabel" AutomationProperties.LiveSetting="Polite" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="AdvanceLyricsButton" Content="Sớm 100 ms" Click="AdvanceLyricsClicked" />
+                        <Button x:Name="DelayLyricsButton" Content="Trễ 100 ms" Click="DelayLyricsClicked" />
+                        <Button x:Name="ResetLyricsButton" Content="Đặt lại" Click="ResetLyricsClicked" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </Window>

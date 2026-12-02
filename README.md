@@ -41,3 +41,17 @@ Thư viện và bộ nhớ đệm nằm trong `%LOCALAPPDATA%\Aurelia`. Bộ nh�
 Aurelia lưu kết nối Drive bằng mã hóa theo tài khoản Windows. Nếu Google báo quyền đã hết hạn hoặc bạn cần đổi tài khoản, bấm **Kết nối lại**. **Ngắt kết nối** xóa thông tin đăng nhập đã lưu trên máy và giữ danh sách bài. Khi dự án Google dùng **External / Testing**, bạn có thể cần kết nối lại sau 7 ngày.
 
 [Google Picker cho ứng dụng desktop](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker) · [OAuth cho ứng dụng desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
+
+## Lời đồng bộ từ file .lrc
+
+- Với bài trên máy, đặt file `.lrc` UTF-8 cùng thư mục và cùng tên với file nhạc, ví dụ `Bai hat.flac` và `Bai hat.lrc`. Aurelia sẽ tìm lời khi mở bài.
+- Với bài trên máy hoặc Drive, hãy phát bài rồi chọn **Chọn file lời (.lrc)** trong mục **Lời bài hát**. Bản lời chọn thủ công được lưu theo bài trên máy.
+- Aurelia tô sáng dòng đang phát. Bấm một dòng để tua đến đó hoặc bỏ chọn **Tự cuộn lời** để đọc các dòng khác. Dùng **Sớm 100 ms**, **Trễ 100 ms** hoặc **Đặt lại** để chỉnh độ lệch theo bài. Mức chỉnh được lưu và cộng với `[offset:...]` của file.
+
+Ví dụ file lời UTF-8 để thử với một đoạn nhạc ngắn:
+
+```text
+[00:01.00]Đây là dòng đầu tiên
+[00:04.50]Đây là dòng thứ hai
+[00:08.00]Đây là dòng thứ ba
+```
