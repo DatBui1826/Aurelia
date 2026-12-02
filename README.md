@@ -43,7 +43,9 @@ FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Founda
 - Kiểm thử mô phỏng xác nhận phát từ cache sau khi mở lại trong điều kiện mất mạng, giữ file đang mở khi dọn cache, tải lại khi luồng gián đoạn, xử lý giới hạn yêu cầu và chặn file đã mất quyền. Các ca này dùng bộ nhớ đệm thử riêng.
 - Trên giao diện thử với Drive mô phỏng, cùng một FLAC 24/96 phát từ máy và từ thư viện với thông số âm thanh giống nhau. Đổi sang bài khác khi tải dở hủy lượt tải và dọn file `.part`. Sau khi tải lại, SHA-256 của bản lưu khớp file local. Mở phiên mới trong điều kiện mất kết nối mô phỏng vẫn phát được bản 24/96 và hiển thị lời đã lưu.
 
-Trong phép đo tạm dừng trên thiết bị thử, vị trí render còn tiến khoảng 0,20–0,22 giây sau lệnh rồi giữ nguyên. Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm tra trên Windows 11 x64 sạch còn cần chạy với cùng một FLAC 24/96 ở cả local và Drive. Chưa thử USB DAC.
+Trên thiết bị thử, giảm bộ đệm yêu cầu của WASAPI Shared từ 200 ms xuống 50 ms làm vị trí render sau lệnh tạm dừng chỉ tiến thêm khoảng 65–71 ms, so với khoảng 211–220 ms trước đó. Ba lượt với mỗi mẫu FLAC 24/96, FLAC 16/44,1 và WAV 24/96 đều đạt khi tiếp tục, tua lúc đang phát hoặc tạm dừng, và phát lại sau khi hết bài.
+
+Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm tra trên Windows 11 x64 sạch còn cần chạy với cùng một FLAC 24/96 ở cả local và Drive. Chưa thử USB DAC.
 
 [Hướng dẫn WinUI 3](https://learn.microsoft.com/en-us/windows/apps/get-started/start-here?pivots=winui3-unpackaged-csharp&tabs=csharp%2Ccsharp-unpackaged) · [NAudio WasapiPlayer](https://github.com/naudio/NAudio/blob/main/Docs/WasapiPlayer.md)
 

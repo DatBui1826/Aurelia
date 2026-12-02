@@ -10,6 +10,9 @@ public sealed record PlaybackSnapshot(TimeSpan Position, bool IsPlaying, Excepti
 // The application serializes commands and only reads the clock between commands.
 public sealed class LocalPlayer : IDisposable
 {
+    // NAudio's shared-mode pause lets queued samples finish playing.
+    private const int SharedBufferMilliseconds = 50;
+
     private WaveStream? _reader;
     private PlaybackSession? _session;
     private TimeSpan _startPosition;
@@ -166,7 +169,7 @@ public sealed class LocalPlayer : IDisposable
 
         public PlaybackSession(WaveStream reader)
         {
-            Player = new WasapiPlayerBuilder().WithSharedMode().Build();
+            Player = new WasapiPlayerBuilder().WithSharedMode().WithLatency(SharedBufferMilliseconds).Build();
             try
             {
                 Player.Init(reader);
