@@ -13,6 +13,16 @@ dotnet test .\Aurelia.Tests\Aurelia.Tests.csproj -p:Platform=x64
 dotnet run --project .\Aurelia.App\Aurelia.App.csproj -p:Platform=x64
 ```
 
+## Tạo gói beta x64
+
+Dùng .NET 10 SDK x64 trên Windows và chạy từ thư mục repo.
+
+```powershell
+.\scripts\Publish-Beta.ps1
+```
+
+Script tạo `Aurelia.App/bin/beta/Aurelia-Beta-Windows-x64.zip` và in mã SHA-256. Gói có sẵn runtime để mở `Aurelia/Aurelia.App.exe` sau khi giải nén. Dùng `-DotNetPath` nếu SDK nằm ngoài PATH hoặc `-NoRestore` nếu đã restore dự án. Để đính kèm bộ mẫu, truyền `-SamplesDirectory` trỏ tới thư mục có `Aurelia-beta-24-96.flac` và `Aurelia-beta-24-96.lrc`. [Các bước kiểm thử beta](docs/KIEM-THU.md)
+
 ## Kiểm tra phát
 
 1. Mở lần lượt một FLAC stereo 16 bit / 44,1 kHz và một FLAC stereo 24 bit / 96 kHz. Mở thêm một WAV PCM nếu có.

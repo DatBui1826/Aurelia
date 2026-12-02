@@ -1,0 +1,8 @@
+# Kiểm thử Aurelia Beta x64
+
+1. Giải nén toàn bộ gói rồi mở `Aurelia/Aurelia.App.exe`. Runtime .NET 10 x64 nằm trong `Aurelia/dotnet-runtime`.
+2. Bấm **Mở file trên máy** và chọn một FLAC 24 bit / 96 kHz. Nếu gói có thư mục `Mau-thu`, dùng `Aurelia-beta-24-96.flac` và giữ file `.lrc` cùng tên bên cạnh. Kiểm tra thông số nguồn, tạm dừng, tua và tiếp tục phát. Với lời đi kèm, bấm dòng **Mốc giữa bài** để tua tới 0:04, rồi chỉnh lời sớm 100 ms.
+3. Đưa cùng file FLAC lên Drive của bạn. Đặt OAuth JSON loại Desktop app vào `%LOCALAPPDATA%\Aurelia\google-oauth-desktop.json`. Chọn file bằng **Thêm từ Google Drive**, phát từ thư viện và kiểm tra tiến độ, tua và gắn lời bằng **Chọn file lời (.lrc)**. Chỉnh lời sớm 100 ms cho bài Drive. [Thiết lập Google Cloud cho Aurelia](https://github.com/DatBui1826/Aurelia/blob/codex/drive-resilience/README.md#th%C3%AAm-v%C3%A0-nghe-flac-t%E1%BB%AB-google-drive)
+4. Đóng và mở lại Aurelia. Phát lại bài từ thư viện Drive và kiểm tra độ lệch lời 100 ms. Trên máy thử, ngắt mạng rồi phát lại bản đã tải để kiểm tra thông báo phát ngoại tuyến. Bấm **Bộ nhớ đệm** để xem dung lượng.
+
+Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
