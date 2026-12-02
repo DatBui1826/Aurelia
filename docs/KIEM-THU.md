@@ -6,3 +6,5 @@
 4. Đóng và mở lại Aurelia. Phát lại bài từ thư viện Drive và kiểm tra độ lệch lời 100 ms. Trên máy thử, ngắt mạng rồi phát lại bản đã tải để kiểm tra thông báo phát ngoại tuyến. Bấm **Bộ nhớ đệm** để xem dung lượng.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
+
+Để kiểm tra DAC USB, chọn DAC làm đầu ra trong **Cài đặt Windows → Hệ thống → Âm thanh**, rồi bấm **Kiểm tra đầu ra** trong Aurelia. Sau khi mở bài, dòng **Thiết bị phát** cho biết đầu ra của luồng đang dùng. Nếu tai nghe cắm vào DAC bằng jack analog, hãy chọn tên tai nghe riêng trong **EQ tham số → Preset theo mẫu tai nghe**.

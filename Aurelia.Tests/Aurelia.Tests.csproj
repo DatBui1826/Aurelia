@@ -19,5 +19,10 @@
     <Compile Include="../Aurelia.App/Drive/DriveRetry.cs" Link="Drive/DriveRetry.cs" />
     <Compile Include="../Aurelia.App/Drive/PickerCallback.cs" Link="Drive/PickerCallback.cs" />
     <Compile Include="../Aurelia.App/LyricsStore.cs" Link="LyricsStore.cs" />
+    <Compile Include="../Aurelia.App/EqPresetStore.cs" Link="EqPresetStore.cs" />
+    <Compile Include="../Aurelia.App/EqualizerSelection.cs" Link="EqualizerSelection.cs" />
+    <Compile Include="../Aurelia.App/Presets/AutoEqCatalog.cs" Link="Presets/AutoEqCatalog.cs" />
+    <EmbeddedResource Include="../Aurelia.App/Presets/AutoEqCatalog.json" LogicalName="Aurelia.AutoEqCatalog.json" />
+    <EmbeddedResource Include="../Aurelia.App/Presets/AutoEq-LICENSE.txt" LogicalName="Aurelia.AutoEq-LICENSE.txt" />
   </ItemGroup>
 </Project>

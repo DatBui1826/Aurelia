@@ -144,9 +144,14 @@ public sealed partial class MainWindow : Window
         FormatDetails.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
         if (track is not null)
         {
-            FormatDetails.Text = $"Nguồn {track.Source.Encoding} · {Describe(track.Source)}\n" +
+            string output = _player.HasPlaybackSession
+                ? $"{Describe(track.Output)} ({(track.IsEqualized ? "sau PEQ" : "luồng")})"
+                : "Chưa mở luồng";
+            string endpoint = _player.HasPlaybackSession ? track.OutputDeviceName ?? "Thiết bị mặc định" : "Chưa mở luồng";
+            FormatDetails.Text = $"Thiết bị phát · {endpoint}\n" +
+                $"Nguồn {track.Source.Encoding} · {Describe(track.Source)}\n" +
                 $"PCM giải mã · {Describe(track.Decoded)}\n" +
-                $"WASAPI Shared · {Describe(track.Output)} (luồng)\n" +
+                $"WASAPI Shared · {output}\n" +
                 $"Bộ trộn Windows · {Describe(track.Mix)}";
         }
 
@@ -193,8 +198,13 @@ public sealed partial class MainWindow : Window
     {
         bool ready = !_busy && _driveCancellation is null;
         OpenButton.IsEnabled = ready;
+        AudioOutputButton.IsEnabled = ready;
         PlayButton.IsEnabled = ready && _player.Track is not null;
         Timeline.IsEnabled = PlayButton.IsEnabled;
+        EqConfigureButton.IsEnabled = ready;
+        EqToggleButton.IsEnabled = ready && _eqSelection.Current.Settings is not null;
+        EqToggleButton.Content = _eqSelection.Current.Enabled ? "Tắt PEQ" : "Bật PEQ";
+        EqUndoButton.IsEnabled = ready && _eqSelection.Previous is not null;
         UpdateDriveControls();
         UpdateLyricsControls();
     }
@@ -205,6 +215,7 @@ public sealed partial class MainWindow : Window
             ? "File thiếu dữ liệu hoặc sai định dạng. Hãy thử một file FLAC hoặc WAV khác."
             : $"Hãy kiểm tra file và thiết bị âm thanh rồi thử lại. ({exception.GetType().Name}, 0x{exception.HResult:X8})";
         ErrorNotice.IsOpen = true;
+        _eqDialog?.ReportPlaybackError(ErrorNotice.Message);
     }
 
     private async void OnClosed(object sender, WindowEventArgs args)

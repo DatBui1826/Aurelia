@@ -5,8 +5,11 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="28" MaxWidth="680" Spacing="20">
             <TextBlock Text="Aurelia" Style="{StaticResource TitleTextBlockStyle}" />
-            <Button x:Name="OpenButton" Content="Mở file trên máy"
-                Style="{StaticResource AccentButtonStyle}" Click="OpenClicked" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="OpenButton" Content="Mở file trên máy"
+                    Style="{StaticResource AccentButtonStyle}" Click="OpenClicked" />
+                <Button x:Name="AudioOutputButton" Content="Kiểm tra đầu ra" Click="AudioOutputClicked" />
+            </StackPanel>
             <StackPanel Spacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button x:Name="DriveButton" Content="Thêm từ Google Drive" Click="DriveClicked" IsEnabled="False" />
@@ -48,8 +51,12 @@
                         <TextBlock x:Name="Elapsed" Text="0:00" HorizontalAlignment="Left" />
                         <TextBlock x:Name="Duration" Text="0:00" HorizontalAlignment="Right" />
                     </Grid>
-                    <Button x:Name="PlayButton" Content="Phát" IsEnabled="False"
-                        Click="PlayClicked" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="PlayButton" Content="Phát" IsEnabled="False" Click="PlayClicked" />
+                        <Button x:Name="EqConfigureButton" Content="EQ tham số" Click="ConfigureEqClicked" />
+                        <Button x:Name="EqToggleButton" Content="Bật PEQ" IsEnabled="False" Click="ToggleEqClicked" />
+                        <Button x:Name="EqUndoButton" Content="Hoàn tác EQ" IsEnabled="False" Click="UndoEqClicked" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
             <InfoBar x:Name="ErrorNotice" IsOpen="False" Severity="Error"

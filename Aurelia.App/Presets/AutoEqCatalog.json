@@ -1,0 +1,146 @@
+[
+  {
+    "Model": "7Hz Salnotes Zero",
+    "Measurement": "oratory1990",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/oratory1990/in-ear/7Hz%20Salnotes%20Zero/7Hz%20Salnotes%20Zero%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -2.5 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain -0.4 dB Q 0.70",
+      "Filter 2: ON PK Fc 7148 Hz Gain 2.5 dB Q 1.39",
+      "Filter 3: ON PK Fc 186 Hz Gain -1.3 dB Q 1.35",
+      "Filter 4: ON PK Fc 65 Hz Gain 1.7 dB Q 1.11",
+      "Filter 5: ON PK Fc 1677 Hz Gain -1.1 dB Q 1.82",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -1.3 dB Q 0.70",
+      "Filter 7: ON PK Fc 857 Hz Gain 0.9 dB Q 1.64",
+      "Filter 8: ON PK Fc 9824 Hz Gain 0.9 dB Q 1.98",
+      "Filter 9: ON PK Fc 3316 Hz Gain -0.6 dB Q 2.50",
+      "Filter 10: ON PK Fc 1261 Hz Gain -0.7 dB Q 3.34"
+    ]
+  },
+  {
+    "Model": "Moondrop Chu 2 (Chu II)",
+    "Measurement": "crinacle · 711",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/crinacle/711%20in-ear/Moondrop%20Chu%202/Moondrop%20Chu%202%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -3.7 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain -0.2 dB Q 0.70",
+      "Filter 2: ON PK Fc 166 Hz Gain -2.6 dB Q 0.87",
+      "Filter 3: ON PK Fc 5928 Hz Gain 6.7 dB Q 0.95",
+      "Filter 4: ON PK Fc 780 Hz Gain 2.2 dB Q 1.24",
+      "Filter 5: ON PK Fc 4221 Hz Gain -4.4 dB Q 0.80",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -3.1 dB Q 0.70",
+      "Filter 7: ON PK Fc 9560 Hz Gain 1.6 dB Q 2.29",
+      "Filter 8: ON PK Fc 1418 Hz Gain -0.7 dB Q 2.98",
+      "Filter 9: ON PK Fc 1028 Hz Gain 0.5 dB Q 3.66",
+      "Filter 10: ON PK Fc 2167 Hz Gain 0.4 dB Q 4.09"
+    ]
+  },
+  {
+    "Model": "Moondrop Variations",
+    "Measurement": "Jaytiss",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/Jaytiss/in-ear/Moondrop%20Variations/Moondrop%20Variations%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -1.7 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain 0.3 dB Q 0.70",
+      "Filter 2: ON PK Fc 5949 Hz Gain 1.2 dB Q 1.30",
+      "Filter 3: ON PK Fc 1322 Hz Gain -1.5 dB Q 2.34",
+      "Filter 4: ON PK Fc 4310 Hz Gain 1.1 dB Q 4.21",
+      "Filter 5: ON PK Fc 3172 Hz Gain -0.9 dB Q 3.43",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -3.3 dB Q 0.70",
+      "Filter 7: ON PK Fc 42 Hz Gain -0.3 dB Q 1.80",
+      "Filter 8: ON PK Fc 206 Hz Gain 0.2 dB Q 2.33",
+      "Filter 9: ON PK Fc 6289 Hz Gain 0.7 dB Q 5.97",
+      "Filter 10: ON PK Fc 766 Hz Gain 0.2 dB Q 3.12"
+    ]
+  },
+  {
+    "Model": "Sennheiser HD 600",
+    "Measurement": "oratory1990",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/oratory1990/over-ear/Sennheiser%20HD%20600/Sennheiser%20HD%20600%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -6.3 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain 6.5 dB Q 0.70",
+      "Filter 2: ON PK Fc 125 Hz Gain -2.7 dB Q 0.55",
+      "Filter 3: ON PK Fc 8445 Hz Gain 3.3 dB Q 1.61",
+      "Filter 4: ON PK Fc 522 Hz Gain 0.7 dB Q 1.02",
+      "Filter 5: ON PK Fc 1298 Hz Gain -1.2 dB Q 2.14",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -3.1 dB Q 0.70",
+      "Filter 7: ON PK Fc 3158 Hz Gain -1.8 dB Q 3.67",
+      "Filter 8: ON PK Fc 2166 Hz Gain 0.9 dB Q 3.32",
+      "Filter 9: ON PK Fc 6639 Hz Gain 2.2 dB Q 5.82",
+      "Filter 10: ON PK Fc 5433 Hz Gain -1.2 dB Q 5.70"
+    ]
+  },
+  {
+    "Model": "Tanchjim Bunny (analog)",
+    "Measurement": "Super Review",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/Super%20Review/in-ear/Tanchjim%20Bunny%20(analog)/Tanchjim%20Bunny%20(analog)%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -2.5 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain 2.4 dB Q 0.70",
+      "Filter 2: ON PK Fc 169 Hz Gain -3.8 dB Q 0.46",
+      "Filter 3: ON PK Fc 3252 Hz Gain 2.3 dB Q 0.24",
+      "Filter 4: ON PK Fc 742 Hz Gain 1.3 dB Q 0.70",
+      "Filter 5: ON PK Fc 1508 Hz Gain -2.4 dB Q 1.56",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -1.5 dB Q 0.70",
+      "Filter 7: ON PK Fc 8273 Hz Gain 1.1 dB Q 4.52",
+      "Filter 8: ON PK Fc 3265 Hz Gain 0.4 dB Q 3.55",
+      "Filter 9: ON PK Fc 6965 Hz Gain -0.9 dB Q 5.99",
+      "Filter 10: ON PK Fc 9719 Hz Gain 0.4 dB Q 2.36"
+    ]
+  },
+  {
+    "Model": "Tanchjim Bunny (USB)",
+    "Measurement": "Super Review",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/Super%20Review/in-ear/Tanchjim%20Bunny%20(USB)/Tanchjim%20Bunny%20(USB)%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -3.1 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain 1.3 dB Q 0.70",
+      "Filter 2: ON PK Fc 175 Hz Gain -1.7 dB Q 0.38",
+      "Filter 3: ON PK Fc 7902 Hz Gain 2.6 dB Q 1.53",
+      "Filter 4: ON PK Fc 3660 Hz Gain 1.1 dB Q 0.76",
+      "Filter 5: ON PK Fc 59 Hz Gain 0.3 dB Q 1.49",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -2.9 dB Q 0.70",
+      "Filter 7: ON PK Fc 8717 Hz Gain 1.4 dB Q 4.00",
+      "Filter 8: ON PK Fc 890 Hz Gain 0.7 dB Q 2.60",
+      "Filter 9: ON PK Fc 481 Hz Gain -0.3 dB Q 1.67",
+      "Filter 10: ON PK Fc 1392 Hz Gain -0.4 dB Q 2.06"
+    ]
+  },
+  {
+    "Model": "Truthear Hexa",
+    "Measurement": "oratory1990",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/oratory1990/in-ear/Truthear%20Hexa/Truthear%20Hexa%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -3.2 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain -0.1 dB Q 0.70",
+      "Filter 2: ON PK Fc 4844 Hz Gain 3.4 dB Q 1.81",
+      "Filter 3: ON PK Fc 199 Hz Gain -1.9 dB Q 1.54",
+      "Filter 4: ON PK Fc 62 Hz Gain 1.6 dB Q 1.05",
+      "Filter 5: ON PK Fc 3160 Hz Gain -2.1 dB Q 3.72",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -4.4 dB Q 0.70",
+      "Filter 7: ON PK Fc 707 Hz Gain 1.0 dB Q 1.89",
+      "Filter 8: ON PK Fc 6318 Hz Gain 1.6 dB Q 5.54",
+      "Filter 9: ON PK Fc 349 Hz Gain -0.5 dB Q 2.22",
+      "Filter 10: ON PK Fc 2113 Hz Gain 0.6 dB Q 3.41"
+    ]
+  },
+  {
+    "Model": "Truthear x Crinacle Zero RED",
+    "Measurement": "oratory1990",
+    "Source": "https://github.com/jaakkopasanen/AutoEq/blob/master/results/oratory1990/in-ear/Truthear%20x%20Crinacle%20Zero%20RED/Truthear%20x%20Crinacle%20Zero%20RED%20ParametricEQ.txt",
+    "Lines": [
+      "Preamp: -2.1 dB",
+      "Filter 1: ON LSC Fc 105 Hz Gain -0.5 dB Q 0.70",
+      "Filter 2: ON PK Fc 6163 Hz Gain 2.2 dB Q 2.44",
+      "Filter 3: ON PK Fc 341 Hz Gain -1.0 dB Q 1.46",
+      "Filter 4: ON PK Fc 70 Hz Gain 1.0 dB Q 0.61",
+      "Filter 5: ON PK Fc 1284 Hz Gain -0.6 dB Q 2.04",
+      "Filter 6: ON HSC Fc 10000 Hz Gain -1.8 dB Q 0.70",
+      "Filter 7: ON PK Fc 2432 Hz Gain 0.7 dB Q 2.98",
+      "Filter 8: ON PK Fc 3588 Hz Gain -0.6 dB Q 3.06",
+      "Filter 9: ON PK Fc 8541 Hz Gain 1.1 dB Q 3.84",
+      "Filter 10: ON PK Fc 769 Hz Gain 0.2 dB Q 3.01"
+    ]
+  }
+]

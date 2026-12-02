@@ -3,7 +3,11 @@ using NAudio.Wave;
 namespace Aurelia.Audio;
 
 public sealed record TrackDetails(string FileName, TimeSpan Duration, TrackFormat Source,
-    TrackFormat Decoded, TrackFormat Output, TrackFormat Mix);
+    TrackFormat Decoded, TrackFormat Output, TrackFormat Mix)
+{
+    public bool IsEqualized { get; init; }
+    public string? OutputDeviceName { get; init; }
+}
 
 public sealed record PlaybackSnapshot(TimeSpan Position, bool IsPlaying, Exception? Error);
 
@@ -16,8 +20,11 @@ public sealed class LocalPlayer : IDisposable
     private WaveStream? _reader;
     private PlaybackSession? _session;
     private TimeSpan _startPosition;
+    private ParametricEqualizer? _equalizer;
 
     public TrackDetails? Track { get; private set; }
+    public bool EqualizerEnabled => _equalizer is not null;
+    public bool HasPlaybackSession => _session is not null;
 
     public void Open(string path)
     {
@@ -37,12 +44,16 @@ public sealed class LocalPlayer : IDisposable
         PlaybackSession? session = null;
         try
         {
-            session = new PlaybackSession(reader);
+            session = new PlaybackSession(reader, _equalizer);
             var decoded = TrackFormat.FromWaveFormat(reader.WaveFormat);
             var track = new TrackDetails(Path.GetFileName(path), reader.TotalTime,
                 source ?? TrackFormat.FromWaveFormat(reader.WaveFormat, "WAV"), decoded,
                 TrackFormat.FromWaveFormat(session.Player.OutputWaveFormat),
-                TrackFormat.FromWaveFormat(session.Player.DeviceMixFormat));
+                TrackFormat.FromWaveFormat(session.Player.DeviceMixFormat))
+            {
+                IsEqualized = session.IsEqualized,
+                OutputDeviceName = session.Player.DeviceFriendlyName
+            };
             Dispose();
             _reader = reader;
             _session = session;
@@ -91,26 +102,68 @@ public sealed class LocalPlayer : IDisposable
 
     public void Seek(TimeSpan position)
     {
-        if (Track is null || _reader is null)
+        if (Track is { } track && _reader is { } reader)
+        {
+            RestartSession(reader, track, _equalizer, position);
+        }
+    }
+
+    public void SetEqualizer(ParametricEqualizer? equalizer, TimeSpan? position = null)
+    {
+        if (ReferenceEquals(_equalizer, equalizer) && position is null)
         {
             return;
         }
 
-        bool wasPlaying = _session?.Player.PlaybackState == PlaybackState.Playing;
-        _session?.Dispose();
+        if (Track is { } track && _reader is { } reader)
+        {
+            RestartSession(reader, track, equalizer, position);
+        }
+
+        _equalizer = equalizer;
+    }
+
+    public void ResetEqualizerOutput(ParametricEqualizer? equalizer, TimeSpan? position = null)
+    {
+        var session = _session;
         _session = null;
-        position = ClampPosition(position, Track.Duration);
-        _reader.CurrentTime = position;
-        _startPosition = position == Track.Duration ? position : _reader.CurrentTime;
-        _session = new PlaybackSession(_reader) { LastPosition = _startPosition };
-        Track = Track with
+        _equalizer = equalizer;
+        _startPosition = ClampPosition(position ?? session?.LastPosition ?? _startPosition, Track?.Duration ?? TimeSpan.Zero);
+        session?.Dispose();
+    }
+
+    private void RestartSession(WaveStream reader, TrackDetails track, ParametricEqualizer? equalizer, TimeSpan? position)
+    {
+        var replacement = new PlaybackSession(reader, equalizer);
+        try
         {
-            Output = TrackFormat.FromWaveFormat(_session.Player.OutputWaveFormat),
-            Mix = TrackFormat.FromWaveFormat(_session.Player.DeviceMixFormat)
-        };
-        if (wasPlaying && position < Track.Duration)
+            bool wasPlaying = _session?.Player.PlaybackState == PlaybackState.Playing;
+            TimeSpan target = ClampPosition(position ?? GetSnapshot().Position, track.Duration);
+            _session?.Dispose();
+            _session = null;
+            _startPosition = target;
+            reader.CurrentTime = target;
+            _startPosition = target == track.Duration ? target : reader.CurrentTime;
+            replacement.LastPosition = _startPosition;
+            var updatedTrack = track with
+            {
+                Output = TrackFormat.FromWaveFormat(replacement.Player.OutputWaveFormat),
+                Mix = TrackFormat.FromWaveFormat(replacement.Player.DeviceMixFormat),
+                IsEqualized = replacement.IsEqualized,
+                OutputDeviceName = replacement.Player.DeviceFriendlyName
+            };
+            if (wasPlaying && target < track.Duration)
+            {
+                replacement.Player.Play();
+            }
+
+            _session = replacement;
+            Track = updatedTrack;
+        }
+        catch
         {
-            _session.Player.Play();
+            replacement.Dispose();
+            throw;
         }
     }
 
@@ -166,13 +219,16 @@ public sealed class LocalPlayer : IDisposable
         public volatile bool Ended;
         public Exception? Error { get; private set; }
         public TimeSpan LastPosition { get; set; }
+        public bool IsEqualized { get; }
 
-        public PlaybackSession(WaveStream reader)
+        public PlaybackSession(WaveStream reader, ParametricEqualizer? equalizer)
         {
+            IWaveProvider input = equalizer?.CreateOutput(reader) ?? reader;
+            IsEqualized = !ReferenceEquals(input, reader);
             Player = new WasapiPlayerBuilder().WithSharedMode().WithLatency(SharedBufferMilliseconds).Build();
             try
             {
-                Player.Init(reader);
+                Player.Init(input);
                 Player.PlaybackStopped += OnStopped;
             }
             catch

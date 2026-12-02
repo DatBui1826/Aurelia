@@ -38,7 +38,45 @@ $env:AURELIA_SMOKE_FLAC = 'C:\duong-dan\Aurelia-beta-24-96.flac'
 dotnet test .\Aurelia.Tests\Aurelia.Tests.csproj -p:Platform=x64 --filter FullyQualifiedName~LocalPlaybackTests
 ```
 
-Ca này kiểm tra đồng hồ phát khi tạm dừng, tua khi đang phát hoặc tạm dừng, tiếp tục và phát lại sau khi hết bài. Bộ test mặc định bỏ qua ca phần cứng nếu chưa đặt đường dẫn mẫu.
+Ca này kiểm tra đồng hồ phát khi tạm dừng, tua, tiếp tục, chuyển PEQ khi có bài đang mở và phát lại sau khi hết bài. Bộ test mặc định bỏ qua ca phần cứng nếu chưa đặt đường dẫn mẫu.
+
+## EQ tham số
+
+Bấm **EQ tham số** cạnh nút phát để chỉnh tiền khuếch đại, tần số, mức tăng hoặc giảm và Q. Aurelia mở sẵn ba dải và hỗ trợ tối đa 20 dải. **Áp dụng** bật PEQ, còn **Tắt PEQ** và **Bật PEQ** dùng để so sánh. Thiết lập dùng cho FLAC và WAV mono hoặc stereo, kể cả FLAC phát từ Drive. Nếu tăng mức ở một hoặc nhiều dải, hãy hạ tiền khuếch đại để tránh vỡ tiếng.
+
+- Nhập tên và bấm **Lưu preset** để giữ cấu hình trên máy. Khi mở lại Aurelia, chọn trong **Preset đã lưu** và bấm **Áp dụng**. Chọn preset đã lưu để sửa và bấm **Cập nhật preset**.
+- Dùng **Nhập .txt** để nạp file Equalizer APO hoặc `ParametricEQ.txt` của AutoEq vào bộ chỉnh. **Xuất .txt** ghi cấu hình đang chỉnh, kể cả khi bạn chưa áp dụng.
+- File hỗ trợ `Preamp` từ -24 đến 0 dB và các bộ lọc `PK` hoặc `PEQ`, `LSC`, `HSC` có Q. Tần số từ 20 đến 20000 Hz, gain từ -20 đến +20 dB và Q từ 0,1 đến 10. Aurelia bỏ qua bộ lọc `OFF` và báo số dòng khi gặp lệnh hay bộ lọc ngoài phạm vi hỗ trợ. [Định dạng Equalizer APO](https://sourceforge.net/p/equalizerapo/wiki/Configuration%20reference/) · [Mẫu ParametricEQ của AutoEq](https://github.com/jaakkopasanen/AutoEq/blob/master/results/oratory1990/in-ear/Apple%20ME186%20In-Ear%20Headphones/Apple%20ME186%20In-Ear%20Headphones%20ParametricEQ.txt)
+- Mở **Preset theo mẫu tai nghe** để tìm mẫu và biến thể trong danh mục ngoại tuyến. **Nạp preset** điền cấu hình vào bộ chỉnh. Danh mục ban đầu có 8 cấu hình AutoEq, gồm hai biến thể Tanchjim Bunny analog và USB. Mỗi cấu hình ghi nguồn đo và dẫn tới file gốc. Thông tin nguồn vẫn đi kèm khi lưu hoặc xuất preset. [Danh mục gốc AutoEq](https://github.com/jaakkopasanen/AutoEq/blob/master/results/INDEX.md) · [Giấy phép MIT của AutoEq](Aurelia.App/Presets/AutoEq-LICENSE.txt)
+- Khi đã mở một bài mono hoặc stereo, **Nghe A** trở về EQ đang dùng lúc mở bộ chỉnh. **Nghe B** nghe cấu hình đang chỉnh. Bạn có thể phát hoặc tạm dừng ngay trong hộp thoại. **Đóng** trở về A, **Áp dụng** giữ cấu hình mới, và **Hoàn tác EQ** khôi phục cấu hình cùng trạng thái bật hoặc tắt trước lần áp dụng gần nhất trong phiên.
+
+Khi PEQ tác động, Aurelia xử lý PCM dạng số thực trước WASAPI Shared và giữ tần số lấy mẫu ở đầu ra bộ xử lý. Khi tắt PEQ, Aurelia chuyển PCM từ bộ giải mã trực tiếp sang WASAPI. Bật hoặc tắt trong lúc nghe có thể tạo một khoảng ngắt ngắn khi mở lại luồng tại vị trí đang phát.
+
+## Kiểm tra đầu ra âm thanh
+
+Bấm **Kiểm tra đầu ra** để xem thiết bị mặc định của Windows, định dạng bộ trộn Shared và các định dạng Exclusive mà driver báo có thể nhận. Kết quả phản ánh khả năng định dạng tại thời điểm dò. Mở luồng Exclusive còn phụ thuộc quyền truy cập và thiết bị có đang bận hay không. Khi mở một bài, dòng **Thiết bị phát** cho biết đầu ra thực tế của luồng Aurelia. Khi đổi thiết bị mặc định, mở lại bài để tạo luồng mới. [Định dạng thiết bị WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/device-formats)
+
+Với tai nghe dùng jack analog cắm vào DAC USB, tên đầu ra là tên DAC mà Windows nhận diện. Chọn preset theo tên tai nghe trong **EQ tham số**.
+
+### Kết quả đo trên Realtek, Windows 10 x64 build 19045
+
+| Phép thử | Kết quả |
+| --- | --- |
+| FLAC 24 bit / 96 kHz, Shared | Luồng PCM 24 bit / 96 kHz. Bộ trộn Windows float 32 bit / 48 kHz. |
+| PEQ ngay trước WASAPI | Trên 96.000 mẫu PCM từ FLAC 24/96, preamp -6 dB cho mức RMS -6,0000 dB và đỉnh 0,012530 toàn thang. Khi bypass, bộ phát dùng trực tiếp nguồn giải mã. |
+| Bộ lọc đỉnh +6 dB tại 1 kHz, Q 1,4 | Với tín hiệu thử 48 kHz, mức RMS tăng 6,0000 dB ở 1 kHz và 0,0163 dB ở 70 Hz. |
+| Exclusive 16 bit / 44,1 kHz stereo | Mở luồng với tín hiệu im lặng. Đồng hồ WASAPI tiến hơn 100 ms ở định dạng PCM 16 bit / 44,1 kHz. |
+| Exclusive 96 kHz stereo | Driver không báo định dạng tương thích cho PCM 24 bit, PCM 24 bit trong mẫu 32 bit hay float 32 bit. |
+
+Các giá trị PEQ đo tại luồng số trước WASAPI. Kết quả Exclusive xác nhận định dạng và đồng hồ render trên Realtek. Sonata BHD 2026 cần đo khi thiết bị xuất hiện trong Windows. Aurelia phát nhạc bằng Shared, còn luồng Exclusive được mở trong ca đo riêng. [Chế độ Exclusive của WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/exclusive-mode-streams)
+
+Chạy ca Exclusive riêng để đầu ra có thể cấp quyền độc quyền trong lúc phát tín hiệu im lặng.
+
+```powershell
+$env:AURELIA_MEASURE_EXCLUSIVE = '1'
+dotnet test .\Aurelia.Tests\Aurelia.Tests.csproj -p:Platform=x64 --filter FullyQualifiedName~MeasureExclusivePlaybackOnDefaultDevice --logger 'console;verbosity=detailed'
+Remove-Item Env:AURELIA_MEASURE_EXCLUSIVE
+```
 
 ## Kết quả kiểm tra beta x64
 

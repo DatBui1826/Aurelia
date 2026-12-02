@@ -41,6 +41,41 @@ public sealed class LocalPlaybackTests
             state.Position >= earlier + TimeSpan.FromMilliseconds(80) &&
             state.Position <= earlier + TimeSpan.FromMilliseconds(700));
 
+        var equalizer = new ParametricEqualizer(-6, [new EqBand(1000, 6, 1)]);
+        var beforeEq = Read().Position;
+        player.SetEqualizer(equalizer);
+        var equalizedTrack = Assert.IsType<TrackDetails>(player.Track);
+        Assert.True(equalizedTrack.IsEqualized);
+        Assert.Equal(track.Source, equalizedTrack.Source);
+        Assert.Equal(track.Decoded, equalizedTrack.Decoded);
+        Assert.Equal(96000, equalizedTrack.Output.SampleRate);
+        Assert.Equal(32, equalizedTrack.Output.BitsPerSample);
+        Assert.InRange((Read().Position - beforeEq).TotalMilliseconds, -100, 500);
+        await WaitForAsync(state => state.IsPlaying && state.Position > beforeEq + TimeSpan.FromMilliseconds(100));
+
+        player.TogglePlayback();
+        await Task.Delay(350);
+        player.Seek(middle);
+        Assert.True(player.Track!.IsEqualized);
+        Assert.False(Read().IsPlaying);
+        Assert.InRange((Read().Position - middle).TotalMilliseconds, -100, 100);
+        player.SetEqualizer(null, earlier);
+        Assert.False(player.Track!.IsEqualized);
+        Assert.Equal(track.Output, player.Track.Output);
+        Assert.False(Read().IsPlaying);
+        Assert.InRange((Read().Position - earlier).TotalMilliseconds, -100, 100);
+        player.TogglePlayback();
+
+        player.SetEqualizer(equalizer);
+        Assert.True(player.Track!.IsEqualized);
+        player.ResetEqualizerOutput(null, earlier);
+        Assert.False(player.HasPlaybackSession);
+        Assert.False(player.EqualizerEnabled);
+        Assert.Equal(earlier, Read().Position);
+        player.TogglePlayback();
+        await WaitForAsync(state => state.IsPlaying && state.Position > earlier + TimeSpan.FromMilliseconds(100));
+        Assert.False(player.Track!.IsEqualized);
+
         player.Seek(track.Duration - TimeSpan.FromMilliseconds(250));
         await WaitForAsync(state => !state.IsPlaying && state.Position == track.Duration);
         player.TogglePlayback();

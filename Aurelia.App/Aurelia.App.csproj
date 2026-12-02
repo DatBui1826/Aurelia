@@ -20,4 +20,9 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
     <ProjectReference Include="../Aurelia.Audio/Aurelia.Audio.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Presets/AutoEqCatalog.json" LogicalName="Aurelia.AutoEqCatalog.json" />
+    <EmbeddedResource Include="Presets/AutoEq-LICENSE.txt" LogicalName="Aurelia.AutoEq-LICENSE.txt" />
+    <None Update="Presets/AutoEq-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
