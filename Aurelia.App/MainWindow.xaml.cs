@@ -1,8 +1,6 @@
 using Aurelia.Audio;
-using Aurelia.App.Drive;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -17,7 +15,6 @@ public sealed partial class MainWindow : Window
     private bool _closing;
     private bool _updatingTimeline;
     private Exception? _lastPlaybackError;
-    private CancellationTokenSource? _driveCancellation;
 
     public MainWindow()
     {
@@ -34,6 +31,7 @@ public sealed partial class MainWindow : Window
         _seekTimer.IsRepeating = false;
         _seekTimer.Tick += async (_, _) => await SeekAsync();
         Closed += OnClosed;
+        _ = InitializeDriveAsync();
     }
 
     private async void OpenClicked(object sender, RoutedEventArgs args)
@@ -53,96 +51,10 @@ public sealed partial class MainWindow : Window
             await Task.Run(() =>
             {
                 _player.Open(path);
+                ReleaseDriveFile();
                 _player.TogglePlayback();
             });
         });
-    }
-
-    private async void DriveClicked(object sender, RoutedEventArgs args)
-    {
-        if (_closing || _driveCancellation is not null)
-        {
-            return;
-        }
-
-        using var cancellation = new CancellationTokenSource();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(10));
-        _driveCancellation = cancellation;
-        DriveButton.IsEnabled = false;
-        CancelDriveButton.Visibility = Visibility.Visible;
-        ShowDriveStatus(InfoBarSeverity.Informational, "Đang chờ bạn chọn một file FLAC trong trình duyệt…");
-        var progress = new Progress<string>(message =>
-        {
-            if (!_closing && _driveCancellation == cancellation && !timeout.IsCancellationRequested)
-            {
-                ShowDriveStatus(InfoBarSeverity.Informational, message);
-            }
-        });
-
-        try
-        {
-            var result = await DriveProbe.RunAsync(progress, timeout.Token);
-            if (!_closing)
-            {
-                if (result is null)
-                {
-                    ShowDriveStatus(InfoBarSeverity.Informational, "Bạn đã hủy chọn file.");
-                }
-                else
-                {
-                    ShowDriveStatus(InfoBarSeverity.Success,
-                        $"Đã tải thử {result.Name} ({result.Size:N0} byte). FLAC · {Describe(result.Format)}.");
-                }
-            }
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            if (!_closing)
-            {
-                if (cancellation.IsCancellationRequested)
-                {
-                    ShowDriveStatus(InfoBarSeverity.Informational, "Đã hủy thử Google Drive.");
-                }
-                else
-                {
-                    ShowDriveStatus(InfoBarSeverity.Warning, "Đã hết thời gian chờ Google Drive. Hãy thử lại.");
-                }
-            }
-        }
-        catch (Exception exception)
-        {
-            if (!_closing)
-            {
-                string message = exception switch
-                {
-                    DriveProbeException => exception.Message,
-                    InvalidDataException or EndOfStreamException => "Dữ liệu tải về thiếu hoặc sai định dạng FLAC.",
-                    System.Text.Json.JsonException => "Không đọc được dữ liệu Google. Hãy kiểm tra file cấu hình OAuth và thử lại.",
-                    HttpRequestException or OperationCanceledException => "Không kết nối được với Google Drive. Hãy thử lại.",
-                    _ => $"Không thể mở Google Picker hoặc đọc file. Hãy thử lại. (0x{exception.HResult:X8})"
-                };
-                ShowDriveStatus(InfoBarSeverity.Error, message);
-            }
-        }
-        finally
-        {
-            _driveCancellation = null;
-            if (!_closing)
-            {
-                CancelDriveButton.Visibility = Visibility.Collapsed;
-                DriveButton.IsEnabled = true;
-            }
-        }
-    }
-
-    private void CancelDriveClicked(object sender, RoutedEventArgs args) => _driveCancellation?.Cancel();
-
-    private void ShowDriveStatus(InfoBarSeverity severity, string message)
-    {
-        DriveNotice.Severity = severity;
-        DriveNotice.Message = message;
-        DriveNotice.IsOpen = true;
     }
 
     private async void PlayClicked(object sender, RoutedEventArgs args)
@@ -185,7 +97,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task RunCommandAsync(Func<Task> command)
+    private async Task RunCommandAsync(Func<Task> command, bool propagateError = false)
     {
         if (_busy || _closing)
         {
@@ -201,7 +113,7 @@ public sealed partial class MainWindow : Window
         {
             await command();
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!propagateError)
         {
             if (!_closing)
             {
@@ -213,7 +125,7 @@ public sealed partial class MainWindow : Window
             _busy = false;
             if (_closing)
             {
-                await Task.Run(_player.Dispose);
+                await Task.Run(DisposePlayer);
             }
             else
             {
@@ -226,7 +138,7 @@ public sealed partial class MainWindow : Window
     private void UpdateTrack()
     {
         TrackDetails? track = _player.Track;
-        TrackTitle.Text = track?.FileName ?? "Chưa chọn bài hát";
+        TrackTitle.Text = _playingDriveName ?? track?.FileName ?? "Chưa chọn bài hát";
         Duration.Text = FormatTime(track?.Duration ?? TimeSpan.Zero);
         FormatDetails.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
         if (track is not null)
@@ -276,9 +188,11 @@ public sealed partial class MainWindow : Window
 
     private void UpdateEnabled()
     {
-        OpenButton.IsEnabled = !_busy;
-        PlayButton.IsEnabled = !_busy && _player.Track is not null;
+        bool ready = !_busy && _driveCancellation is null;
+        OpenButton.IsEnabled = ready;
+        PlayButton.IsEnabled = ready && _player.Track is not null;
         Timeline.IsEnabled = PlayButton.IsEnabled;
+        UpdateDriveControls();
     }
 
     private void ShowError(Exception exception)
@@ -297,7 +211,7 @@ public sealed partial class MainWindow : Window
         _seekTimer.Stop();
         if (!_busy)
         {
-            await Task.Run(_player.Dispose);
+            await Task.Run(DisposePlayer);
         }
     }
 

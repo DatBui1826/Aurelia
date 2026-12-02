@@ -9,11 +9,28 @@
                 Style="{StaticResource AccentButtonStyle}" Click="OpenClicked" />
             <StackPanel Spacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="DriveButton" Content="Thử chọn FLAC từ Google Drive" Click="DriveClicked" />
+                    <Button x:Name="DriveButton" Content="Thêm từ Google Drive" Click="DriveClicked" IsEnabled="False" />
                     <Button x:Name="CancelDriveButton" Content="Hủy" Click="CancelDriveClicked"
                         Visibility="Collapsed" />
                 </StackPanel>
                 <InfoBar x:Name="DriveNotice" IsClosable="False" IsOpen="False" />
+                <ProgressBar x:Name="DriveProgress" Visibility="Collapsed"
+                    AutomationProperties.Name="Tiến độ tải bài từ Google Drive" />
+                <TextBlock Text="Thư viện Google Drive" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock x:Name="EmptyLibrary" Text="Chưa có bài từ Google Drive." TextWrapping="Wrap" />
+                <ListView x:Name="DriveTracks" MaxHeight="180" Visibility="Collapsed"
+                    SelectionChanged="DriveSelectionChanged" AutomationProperties.Name="Bài hát từ Google Drive">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="PlayDriveButton" Content="Phát bài đã chọn" Click="PlayDriveClicked" IsEnabled="False" />
+                    <Button x:Name="ReconnectDriveButton" Content="Kết nối lại" Click="ReconnectDriveClicked" IsEnabled="False" />
+                    <Button x:Name="DisconnectDriveButton" Content="Ngắt kết nối" Click="DisconnectDriveClicked" IsEnabled="False" />
+                </StackPanel>
             </StackPanel>
             <Border Padding="20" CornerRadius="12" BorderThickness="1"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

@@ -10,10 +10,10 @@ namespace Aurelia.App.Drive;
 
 internal static class PickerCallback
 {
-    internal sealed record Selection(string Code, string FileId);
+    internal sealed record Selection(string Code, IReadOnlyList<string> FileIds);
 
     public static async Task<(WebApplication Server, Uri Redirect, Task<Selection?> Result)> StartAsync(
-        string state, CancellationToken cancellationToken)
+        string state, bool chooseFiles, CancellationToken cancellationToken)
     {
         const string callbackPath = "/aurelia-picker";
         var completion = new TaskCompletionSource<Selection?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -24,7 +24,7 @@ internal static class PickerCallback
         {
             options.AddServerHeader = false;
             options.Listen(IPAddress.Loopback, 0);
-            options.Limits.MaxRequestLineSize = 4096;
+            options.Limits.MaxRequestLineSize = 32 * 1024;
         });
         var server = builder.Build();
         server.MapGet(callbackPath, (HttpContext context) =>
@@ -42,19 +42,20 @@ internal static class PickerCallback
             string? code = query["code"];
             string[] files = query["picked_file_ids"].ToString().Split(',', StringSplitOptions.TrimEntries |
                 StringSplitOptions.RemoveEmptyEntries);
-            if (error == "access_denied" || (string.IsNullOrEmpty(error) && files.Length == 0))
+            if (error == "access_denied" || (chooseFiles && string.IsNullOrEmpty(error) && files.Length == 0))
             {
                 completion.TrySetResult(null);
             }
             else if (!string.IsNullOrEmpty(error) || query["code"].Count != 1 || string.IsNullOrWhiteSpace(code) ||
-                     query["picked_file_ids"].Count != 1 || files.Length != 1 ||
-                     files[0].Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_')))
+                     query["picked_file_ids"].Count > 1 || (!chooseFiles && files.Length != 0) ||
+                     files.Any(id => id is "." or ".." || id.Any(character =>
+                         !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_'))))
             {
-                completion.TrySetException(new DriveProbeException("Google Picker không trả về một lựa chọn hợp lệ."));
+                completion.TrySetException(new DriveException("Google không trả về phản hồi hợp lệ. Hãy thử lại."));
             }
             else
             {
-                completion.TrySetResult(new Selection(code, files[0]));
+                completion.TrySetResult(new Selection(code, files.Distinct(StringComparer.Ordinal).ToArray()));
             }
 
             return Results.Text("Bạn có thể đóng thẻ này và quay lại Aurelia.");

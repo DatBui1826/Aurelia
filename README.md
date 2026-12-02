@@ -1,6 +1,6 @@
 # Aurelia
 
-Aurelia là ứng dụng WinUI phát file FLAC và WAV trên máy. Chọn **Mở file trên máy** để bắt đầu phát. Nút **Tạm dừng** giữ vị trí đang nghe. Kéo thanh **Vị trí phát** hoặc chọn thanh và dùng phím mũi tên để tua.
+Aurelia là ứng dụng WinUI phát FLAC, WAV trên máy và FLAC từ Google Drive. Chọn **Mở file trên máy** để bắt đầu phát file local. Nút **Tạm dừng** giữ vị trí đang nghe. Kéo thanh **Vị trí phát** hoặc chọn thanh và dùng phím mũi tên để tua.
 
 ## Chạy trên máy phát triển
 
@@ -28,13 +28,16 @@ FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Founda
 
 [Hướng dẫn WinUI 3](https://learn.microsoft.com/en-us/windows/apps/get-started/start-here?pivots=winui3-unpackaged-csharp&tabs=csharp%2Ccsharp-unpackaged) · [NAudio WasapiPlayer](https://github.com/naudio/NAudio/blob/main/Docs/WasapiPlayer.md)
 
-## Thử chọn một FLAC từ Google Drive
+## Thêm và nghe FLAC từ Google Drive
 
 1. Trong cùng một Google Cloud project, bật **Google Drive API** và **Google Picker API**. Thiết lập Google Auth platform. Nếu ứng dụng dùng chế độ **External / Testing**, thêm tài khoản thử vào **Audience → Test users**.
 2. Trong **Clients**, tạo OAuth client loại **Desktop app**. Tải JSON và lưu thành `%LOCALAPPDATA%\Aurelia\google-oauth-desktop.json`. Tạo thư mục `Aurelia` tại đó nếu cần. Giữ file cấu hình ngoài repo.
 3. Chạy Aurelia bằng .NET 10 SDK. Bản chạy thử dùng thêm ASP.NET Core 10 Runtime cho callback trên `127.0.0.1`. Runtime này có sẵn khi cài SDK.
-4. Bấm **Thử chọn FLAC từ Google Drive**, tự đăng nhập và cấp quyền trong trình duyệt, rồi chọn một file `.flac`. Aurelia sẽ đọc thông tin file và tải thử toàn bộ dữ liệu. Khi tải thành công, ứng dụng hiện tên, dung lượng và thông số FLAC. Có thể bấm **Hủy** để dừng luồng thử.
+4. Bấm **Thêm từ Google Drive**, đăng nhập và chọn một hoặc nhiều file `.flac` trong trình duyệt. Các bài đã chọn sẽ hiện trong **Thư viện Google Drive** và còn ở đó sau khi mở lại Aurelia.
+5. Chọn một bài rồi bấm **Phát bài đã chọn**. Aurelia kiểm tra quyền và phiên bản file trên Drive, tải bài vào bộ nhớ đệm khi cần, rồi phát. Bấm **Hủy** hoặc chọn bài khác nếu muốn dừng lần tải đang chạy.
 
-Mốc này xác nhận quyền đọc và tải file đã chọn. Dữ liệu thử được đọc vào bộ đệm rồi bỏ, còn token chỉ dùng cho lần thử hiện tại. Phát bài từ Drive và thư viện lưu qua lần khởi động thuộc mốc tiếp theo.
+Thư viện và bộ nhớ đệm nằm trong `%LOCALAPPDATA%\Aurelia`. Bộ nhớ đệm giới hạn 1 GiB và tự dọn những bài ít dùng khi cần thêm chỗ. Aurelia kiểm tra quyền truy cập qua mạng trước mỗi lần mở bài Drive, kể cả bài còn trong bộ nhớ đệm.
+
+Aurelia lưu kết nối Drive bằng mã hóa theo tài khoản Windows. Nếu Google báo quyền đã hết hạn hoặc bạn cần đổi tài khoản, bấm **Kết nối lại**. **Ngắt kết nối** xóa thông tin đăng nhập đã lưu trên máy và giữ danh sách bài. Khi dự án Google dùng **External / Testing**, bạn có thể cần kết nối lại sau 7 ngày.
 
 [Google Picker cho ứng dụng desktop](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker) · [OAuth cho ứng dụng desktop](https://developers.google.com/identity/protocols/oauth2/native-app)

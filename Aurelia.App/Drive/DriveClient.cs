@@ -1,0 +1,328 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Aurelia.App.Drive;
+
+internal sealed class DriveException(string message, HttpStatusCode? status = null) : Exception(message)
+{
+    public HttpStatusCode? Status { get; } = status;
+}
+
+internal sealed class DriveClient(string credentialsPath, DriveConnectionStore store)
+{
+    private const string DriveFileScope = "https://www.googleapis.com/auth/drive.file";
+    private const string DriveUrl = "https://www.googleapis.com/drive/v3/";
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false });
+    private AccessToken? _token;
+    private DriveConnection? _connection;
+
+    internal sealed record Import(IReadOnlyList<DriveTrack> Tracks, int Skipped);
+    private sealed record AccessToken(string Value, string? RefreshToken, DateTimeOffset ExpiresAt);
+
+    public async Task<Import?> ImportAsync(IProgress<string> progress, CancellationToken cancellationToken)
+    {
+        var selection = await AuthorizeAsync(chooseFiles: true, cancellationToken).ConfigureAwait(false);
+        if (selection is null)
+        {
+            return null;
+        }
+
+        progress.Report("Đang đọc danh sách file đã chọn…");
+        var tracks = new List<DriveTrack>();
+        foreach (string fileId in selection.Value.FileIds)
+        {
+            try
+            {
+                var track = await GetTrackAsync(selection.Value.Connection.AccountId, fileId, selection.Value.Token.Value,
+                    cancellationToken).ConfigureAwait(false);
+                if (track is not null)
+                {
+                    tracks.Add(track);
+                }
+            }
+            catch (DriveException exception) when (exception.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+            {
+                // An individual selection can lose its Drive permission while other files remain accessible.
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        SaveConnection(selection.Value.Connection, selection.Value.Token);
+        return new Import(tracks, selection.Value.FileIds.Count - tracks.Count);
+    }
+
+    public async Task<bool> ReconnectAsync(CancellationToken cancellationToken)
+    {
+        var selection = await AuthorizeAsync(chooseFiles: false, cancellationToken).ConfigureAwait(false);
+        if (selection is null)
+        {
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        SaveConnection(selection.Value.Connection, selection.Value.Token);
+        return true;
+    }
+
+    public void Disconnect()
+    {
+        store.Clear();
+        _connection = null;
+        _token = null;
+    }
+
+    public async Task<(DriveTrack Track, string Token)> CheckTrackAsync(DriveTrack track, CancellationToken cancellationToken)
+    {
+        string token = await GetAccessTokenAsync(track.AccountId, cancellationToken).ConfigureAwait(false);
+        DriveTrack current = await GetTrackAsync(track.AccountId, track.FileId, token, cancellationToken).ConfigureAwait(false)
+            ?? throw new DriveException("File này không còn là FLAC có thể tải từ Google Drive.");
+        return (current, token);
+    }
+
+    public static async Task<HttpResponseMessage> OpenDownloadAsync(DriveTrack track, string token,
+        CancellationToken cancellationToken)
+    {
+        using var request = DriveRequest(FileUrl(track.FileId) + "?alt=media&supportsAllDrives=true", token);
+        var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        try
+        {
+            RequireDriveSuccess(response, "tải file");
+            return response;
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    private async Task<(DriveConnection Connection, AccessToken Token, IReadOnlyList<string> FileIds)?> AuthorizeAsync(
+        bool chooseFiles, CancellationToken cancellationToken)
+    {
+        var (clientId, secret) = await ReadClientAsync(cancellationToken).ConfigureAwait(false);
+        string state = RandomUrlToken();
+        string verifier = RandomUrlToken();
+        string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var (server, redirect, result) = await PickerCallback.StartAsync(state, chooseFiles, cancellationToken)
+            .ConfigureAwait(false);
+        PickerCallback.Selection? selection;
+        await using (server.ConfigureAwait(false))
+        {
+            var parameters = new Dictionary<string, string>
+            {
+                ["client_id"] = clientId,
+                ["redirect_uri"] = redirect.AbsoluteUri,
+                ["scope"] = DriveFileScope,
+                ["response_type"] = "code",
+                ["prompt"] = "consent",
+                ["access_type"] = "offline",
+                ["code_challenge"] = challenge,
+                ["code_challenge_method"] = "S256",
+                ["state"] = state
+            };
+            if (chooseFiles)
+            {
+                parameters["trigger_onepick"] = "true";
+                parameters["allow_multiple"] = "true";
+            }
+
+            using var query = new FormUrlEncodedContent(parameters);
+            string url = "https://accounts.google.com/o/oauth2/v2/auth?" +
+                await query.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            selection = await result.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await server.StopAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (selection is null)
+        {
+            return null;
+        }
+
+        AccessToken token = await RequestTokenAsync(clientId, secret, new Dictionary<string, string>
+        {
+            ["code"] = selection.Code,
+            ["code_verifier"] = verifier,
+            ["grant_type"] = "authorization_code",
+            ["redirect_uri"] = redirect.AbsoluteUri
+        }, cancellationToken).ConfigureAwait(false);
+        using var user = await ReadDriveJsonAsync(DriveUrl + "about?fields=user(permissionId)", token.Value,
+            "đọc tài khoản", cancellationToken).ConfigureAwait(false);
+        string? accountId = user.RootElement.TryGetProperty("user", out var account) ? ReadString(account, "permissionId") : null;
+        if (string.IsNullOrWhiteSpace(accountId))
+        {
+            throw new DriveException("Google Drive không trả về mã tài khoản. Hãy kết nối lại.");
+        }
+
+        string? refreshToken = token.RefreshToken;
+        if (string.IsNullOrEmpty(refreshToken))
+        {
+            var saved = store.Read();
+            if (saved?.AccountId == accountId && saved.ClientId == clientId)
+            {
+                refreshToken = saved.RefreshToken;
+            }
+        }
+
+        if (string.IsNullOrEmpty(refreshToken))
+        {
+            throw new DriveException("Google chưa cấp quyền để dùng Drive sau khi mở lại Aurelia. Hãy kết nối lại.");
+        }
+
+        return (new DriveConnection(clientId, accountId, refreshToken), token, selection.FileIds);
+    }
+
+    private async Task<string> GetAccessTokenAsync(string accountId, CancellationToken cancellationToken)
+    {
+        var (clientId, secret) = await ReadClientAsync(cancellationToken).ConfigureAwait(false);
+        DriveConnection? connection = store.Read();
+        if (connection?.AccountId != accountId || connection.ClientId != clientId)
+        {
+            throw new DriveException("Hãy bấm Kết nối lại và chọn tài khoản Google Drive của bài này.");
+        }
+
+        if (connection == _connection && _token is { } token && token.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1))
+        {
+            return token.Value;
+        }
+
+        var refreshed = await RequestTokenAsync(clientId, secret, new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = connection.RefreshToken
+        }, cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(refreshed.RefreshToken) && refreshed.RefreshToken != connection.RefreshToken)
+        {
+            connection = connection with { RefreshToken = refreshed.RefreshToken };
+            store.Save(connection);
+        }
+
+        _connection = connection;
+        _token = refreshed;
+        return refreshed.Value;
+    }
+
+    private void SaveConnection(DriveConnection connection, AccessToken token)
+    {
+        store.Save(connection);
+        _connection = connection;
+        _token = token;
+    }
+
+    private async Task<(string ClientId, string? Secret)> ReadClientAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(credentialsPath))
+        {
+            throw new DriveException("Đặt file OAuth Desktop app vào %LOCALAPPDATA%\\Aurelia\\google-oauth-desktop.json rồi thử lại.");
+        }
+
+        await using var file = File.OpenRead(credentialsPath);
+        using var json = await JsonDocument.ParseAsync(file, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (json.RootElement.ValueKind != JsonValueKind.Object ||
+            !json.RootElement.TryGetProperty("installed", out var installed) ||
+            ReadString(installed, "client_id") is not { Length: > 0 } id)
+        {
+            throw new DriveException("File OAuth không hợp lệ. Hãy dùng JSON của OAuth client loại Desktop app.");
+        }
+
+        return (id, ReadString(installed, "client_secret"));
+    }
+
+    private static async Task<AccessToken> RequestTokenAsync(string clientId, string? secret, Dictionary<string, string> parameters,
+        CancellationToken cancellationToken)
+    {
+        parameters["client_id"] = clientId;
+        if (!string.IsNullOrEmpty(secret))
+        {
+            parameters["client_secret"] = secret;
+        }
+
+        using var content = new FormUrlEncodedContent(parameters);
+        using var response = await Http.PostAsync("https://oauth2.googleapis.com/token", content, cancellationToken)
+            .ConfigureAwait(false);
+        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var json = await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new DriveException(ReadString(json.RootElement, "error") == "invalid_grant"
+                ? "Quyền Google Drive đã hết hạn hoặc đã bị thu hồi. Hãy bấm Kết nối lại."
+                : $"Google không xác thực được kết nối Drive (HTTP {(int)response.StatusCode}).");
+        }
+
+        string? token = ReadString(json.RootElement, "access_token");
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            throw new DriveException("Google không trả về quyền truy cập Drive. Hãy thử lại.");
+        }
+
+        var expires = json.RootElement.TryGetProperty("expires_in", out var value) && value.TryGetInt32(out int seconds)
+            ? DateTimeOffset.UtcNow.AddSeconds(seconds) : DateTimeOffset.UtcNow;
+        return new AccessToken(token, ReadString(json.RootElement, "refresh_token"), expires);
+    }
+
+    private static async Task<DriveTrack?> GetTrackAsync(string accountId, string fileId, string token,
+        CancellationToken cancellationToken)
+    {
+        using var metadata = await ReadDriveJsonAsync(FileUrl(fileId) +
+            "?fields=name,size,version,md5Checksum,trashed,capabilities(canDownload)&supportsAllDrives=true",
+            token, "đọc thông tin file", cancellationToken).ConfigureAwait(false);
+        JsonElement file = metadata.RootElement;
+        string? name = ReadString(file, "name");
+        if (name is null || !name.EndsWith(".flac", StringComparison.OrdinalIgnoreCase) ||
+            !long.TryParse(ReadString(file, "size"), out long size) || size < 42 ||
+            file.TryGetProperty("trashed", out var trashed) && trashed.ValueKind == JsonValueKind.True ||
+            !file.TryGetProperty("capabilities", out var capabilities) ||
+            !capabilities.TryGetProperty("canDownload", out var canDownload) || canDownload.ValueKind != JsonValueKind.True)
+        {
+            return null;
+        }
+
+        string? md5 = ReadString(file, "md5Checksum");
+        string revision = md5 ?? ReadString(file, "version") ?? throw new DriveException("Không xác định được phiên bản file trên Drive.");
+        return new DriveTrack(accountId, fileId, name, size, revision, md5);
+    }
+
+    private static async Task<JsonDocument> ReadDriveJsonAsync(string url, string token, string action,
+        CancellationToken cancellationToken)
+    {
+        using var request = DriveRequest(url, token);
+        using var response = await Http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        RequireDriveSuccess(response, action);
+        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string FileUrl(string id) => DriveUrl + "files/" + Uri.EscapeDataString(id);
+
+    private static HttpRequestMessage DriveRequest(string url, string token)
+        => new(HttpMethod.Get, url) { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) } };
+
+    private static void RequireDriveSuccess(HttpResponseMessage response, string action)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        throw new DriveException(response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => "Kết nối Google Drive không còn hiệu lực. Hãy bấm Kết nối lại.",
+            HttpStatusCode.Forbidden or HttpStatusCode.NotFound => "Google Drive từ chối truy cập. Hãy kiểm tra quyền tải hoặc chọn lại file.",
+            HttpStatusCode.TooManyRequests => "Google Drive đang giới hạn yêu cầu. Hãy thử lại sau.",
+            _ => $"Google Drive không thể {action} (HTTP {(int)response.StatusCode})."
+        }, response.StatusCode);
+    }
+
+    private static string? ReadString(JsonElement json, string property)
+        => json.ValueKind == JsonValueKind.Object && json.TryGetProperty(property, out var value) &&
+           value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static string RandomUrlToken() => Base64Url(RandomNumberGenerator.GetBytes(32));
+    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}

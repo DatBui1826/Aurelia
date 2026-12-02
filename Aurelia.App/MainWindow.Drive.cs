@@ -1,0 +1,294 @@
+using Aurelia.App.Drive;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Aurelia.App;
+
+public sealed partial class MainWindow
+{
+    private static readonly string DataDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Aurelia");
+    private readonly DriveClient _drive = new(Path.Combine(DataDirectory, "google-oauth-desktop.json"),
+        new DriveConnectionStore(Path.Combine(DataDirectory, "drive-connection.bin")));
+    private readonly DriveLibrary _library = new(Path.Combine(DataDirectory, "library.db"));
+    private readonly DriveCache _cache = new(Path.Combine(DataDirectory, "drive-cache"));
+    private CancellationTokenSource? _driveCancellation;
+    private bool _libraryLoading = true;
+    private bool _driveConnected;
+    private DriveTrack? _loadingDriveTrack;
+    private DriveCache.CachedTrack? _playingCacheFile;
+    private string? _playingDriveName;
+
+    private async Task InitializeDriveAsync()
+    {
+        try
+        {
+            _driveConnected = await Task.Run(() => File.Exists(Path.Combine(DataDirectory, "drive-connection.bin")));
+            await RefreshLibraryAsync();
+        }
+        catch (Exception exception)
+        {
+            if (!_closing)
+            {
+                ShowDriveStatus(InfoBarSeverity.Error, $"Không mở được thư viện Drive. (0x{exception.HResult:X8})");
+            }
+        }
+        finally
+        {
+            _libraryLoading = false;
+            if (!_closing)
+            {
+                UpdateDriveControls();
+            }
+        }
+    }
+
+    private async Task RefreshLibraryAsync(DriveTrack? select = null)
+    {
+        select ??= DriveTracks.SelectedItem as DriveTrack;
+        var tracks = await Task.Run(_library.List);
+        if (_closing)
+        {
+            return;
+        }
+
+        DriveTracks.ItemsSource = tracks;
+        DriveTracks.Visibility = tracks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        EmptyLibrary.Visibility = tracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DriveTracks.SelectedItem = select is null ? tracks.FirstOrDefault() :
+            tracks.FirstOrDefault(track => track.AccountId == select.AccountId && track.FileId == select.FileId);
+        UpdateDriveControls();
+    }
+
+    private async void DriveClicked(object sender, RoutedEventArgs args)
+    {
+        await RunDriveAsync("Chọn các file FLAC trong trình duyệt…", async (status, cancellationToken) =>
+        {
+            var result = await _drive.ImportAsync(status, cancellationToken);
+            if (result is null)
+            {
+                ShowDriveStatus(InfoBarSeverity.Informational, "Bạn đã hủy chọn file.");
+                return;
+            }
+
+            _driveConnected = true;
+            await Task.Run(() => _library.Save(result.Tracks), cancellationToken);
+            await RefreshLibraryAsync(result.Tracks.FirstOrDefault());
+            if (_closing)
+            {
+                return;
+            }
+
+            string skipped = result.Skipped == 0 ? "" : $" Đã bỏ qua {result.Skipped} file không phải FLAC hoặc không thể tải.";
+            string message = result.Tracks.Count == 0 ? "Không có FLAC có thể tải trong các file đã chọn." :
+                $"Đã lưu {result.Tracks.Count} bài vào thư viện.{skipped} Chọn bài rồi bấm Phát bài đã chọn.";
+            ShowDriveStatus(result.Tracks.Count == 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success, message);
+        });
+    }
+
+    private async void PlayDriveClicked(object sender, RoutedEventArgs args)
+    {
+        if (DriveTracks.SelectedItem is not DriveTrack selected)
+        {
+            return;
+        }
+
+        await RunDriveAsync("Đang kiểm tra file trên Google Drive…", async (_, cancellationToken) =>
+        {
+            _loadingDriveTrack = selected;
+            UpdateDriveControls();
+            var (track, token) = await _drive.CheckTrackAsync(selected, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            ShowDriveStatus(InfoBarSeverity.Informational, $"Đang chuẩn bị {track.Name}…");
+            var progress = new Progress<double>(percent =>
+            {
+                if (!_closing && !cancellationToken.IsCancellationRequested && _driveCancellation is not null)
+                {
+                    DriveProgress.Visibility = Visibility.Visible;
+                    DriveProgress.Value = percent;
+                }
+            });
+
+            DriveCache.CachedTrack? cached = await _cache.GetAsync(track,
+                cancel => DriveClient.OpenDownloadAsync(track, token, cancel), progress, cancellationToken);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _loadingDriveTrack = null;
+                UpdateDriveControls();
+                if (track != selected)
+                {
+                    await Task.Run(() => _library.Save([track]), cancellationToken);
+                    await RefreshLibraryAsync(track);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                await RunCommandAsync(() => Task.Run(() =>
+                {
+                    _player.Open(cached.Path);
+                    _playingCacheFile?.Dispose();
+                    _playingCacheFile = cached;
+                    cached = null;
+                    _playingDriveName = track.Name;
+                    _player.TogglePlayback();
+                }, cancellationToken), propagateError: true);
+                if (!_closing)
+                {
+                    DriveNotice.IsOpen = false;
+                }
+            }
+            finally
+            {
+                cached?.Dispose();
+            }
+        });
+    }
+
+    private async void ReconnectDriveClicked(object sender, RoutedEventArgs args)
+    {
+        await RunDriveAsync("Chọn tài khoản Google Drive trong trình duyệt…", async (_, cancellationToken) =>
+        {
+            bool connected = await _drive.ReconnectAsync(cancellationToken);
+            if (!_closing)
+            {
+                _driveConnected |= connected;
+                ShowDriveStatus(connected ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
+                    connected ? "Đã kết nối Google Drive. Bạn có thể phát bài trong thư viện." : "Bạn đã hủy kết nối.");
+            }
+        });
+    }
+
+    private async void DisconnectDriveClicked(object sender, RoutedEventArgs args)
+    {
+        await RunDriveAsync("Đang ngắt kết nối Google Drive…", async (_, cancellationToken) =>
+        {
+            await Task.Run(_drive.Disconnect, cancellationToken);
+            _driveConnected = false;
+            if (!_closing)
+            {
+                ShowDriveStatus(InfoBarSeverity.Informational, "Đã ngắt kết nối trên máy này. Danh sách bài vẫn nằm trong thư viện.");
+            }
+        });
+    }
+
+    private async Task RunDriveAsync(string initialStatus, Func<IProgress<string>, CancellationToken, Task> command)
+    {
+        if (_closing || _busy || _libraryLoading || _driveCancellation is not null)
+        {
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        _driveCancellation = cancellation;
+        _seekTimer.Stop();
+        UpdateEnabled();
+        ShowDriveStatus(InfoBarSeverity.Informational, initialStatus);
+
+        var progress = new Progress<string>(message =>
+        {
+            if (!_closing && _driveCancellation == cancellation && !timeout.IsCancellationRequested)
+            {
+                ShowDriveStatus(InfoBarSeverity.Informational, message);
+            }
+        });
+
+        try
+        {
+            await command(progress, timeout.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            if (!_closing)
+            {
+                ShowDriveStatus(cancellation.IsCancellationRequested ? InfoBarSeverity.Informational : InfoBarSeverity.Warning,
+                    cancellation.IsCancellationRequested ? "Đã hủy thao tác Google Drive." : "Đã hết thời gian chờ Google Drive. Hãy thử lại.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_closing)
+            {
+                string message = exception switch
+                {
+                    DriveException => exception.Message,
+                    InvalidDataException or EndOfStreamException => "File tải về thiếu dữ liệu hoặc sai định dạng FLAC.",
+                    System.Text.Json.JsonException => "Không đọc được thông tin Google. Hãy kiểm tra cấu hình OAuth rồi thử lại.",
+                    HttpRequestException or OperationCanceledException => "Không kết nối được với Google Drive. Hãy thử lại.",
+                    IOException => "Không đọc hoặc ghi được file trên máy. Hãy kiểm tra dung lượng ổ đĩa rồi thử lại.",
+                    _ => $"Không thể hoàn tất thao tác Google Drive. (0x{exception.HResult:X8})"
+                };
+                ShowDriveStatus(InfoBarSeverity.Error, message);
+            }
+        }
+        finally
+        {
+            _loadingDriveTrack = null;
+            _driveCancellation = null;
+            if (!_closing)
+            {
+                DriveProgress.Visibility = Visibility.Collapsed;
+                DriveProgress.Value = 0;
+                UpdateEnabled();
+            }
+        }
+    }
+
+    private void UpdateDriveControls()
+    {
+        if (DisconnectDriveButton is null)
+        {
+            return;
+        }
+
+        bool ready = !_closing && !_libraryLoading && !_busy && _driveCancellation is null;
+        DriveButton.IsEnabled = ready;
+        PlayDriveButton.IsEnabled = ready && DriveTracks.SelectedItem is DriveTrack;
+        ReconnectDriveButton.IsEnabled = ready;
+        DisconnectDriveButton.IsEnabled = ready && _driveConnected;
+        CancelDriveButton.Visibility = _driveCancellation is not null && !_busy ? Visibility.Visible : Visibility.Collapsed;
+        DriveTracks.IsEnabled = ready || _loadingDriveTrack is not null;
+    }
+
+    private void DriveSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_loadingDriveTrack is not null && !Equals(_loadingDriveTrack, DriveTracks.SelectedItem))
+        {
+            _driveCancellation?.Cancel();
+        }
+
+        UpdateDriveControls();
+    }
+
+    private void CancelDriveClicked(object sender, RoutedEventArgs args) => _driveCancellation?.Cancel();
+
+    private void ShowDriveStatus(InfoBarSeverity severity, string message)
+    {
+        if (!_closing)
+        {
+            DriveNotice.Severity = severity;
+            DriveNotice.Message = message;
+            DriveNotice.IsOpen = true;
+        }
+    }
+
+    private void ReleaseDriveFile()
+    {
+        _playingCacheFile?.Dispose();
+        _playingCacheFile = null;
+        _playingDriveName = null;
+    }
+
+    private void DisposePlayer()
+    {
+        try
+        {
+            _player.Dispose();
+        }
+        finally
+        {
+            ReleaseDriveFile();
+        }
+    }
+}
