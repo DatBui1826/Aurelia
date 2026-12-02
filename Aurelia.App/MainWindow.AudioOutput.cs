@@ -7,6 +7,13 @@ namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
+    private async void PreferExclusiveClicked(object sender, RoutedEventArgs args)
+    {
+        bool requested = ExclusiveCheck.IsChecked == true;
+        TimeSpan? pendingSeek = _seekTimer.IsRunning ? TimeSpan.FromSeconds(Timeline.Value) : null;
+        await RunCommandAsync(() => Task.Run(() => _player.SetPreferExclusive(requested, pendingSeek)));
+    }
+
     private async void AudioOutputClicked(object sender, RoutedEventArgs args)
     {
         if (_busy || _closing || _driveCancellation is not null || Content.XamlRoot is not { } root)
@@ -66,4 +73,10 @@ public sealed partial class MainWindow
         };
         return $"{type} {Describe(format)}";
     }
+
+    private static string DescribeExclusiveFallback(ExclusiveFallback fallback) => fallback.Reason switch
+    {
+        ExclusiveFallbackReason.UnsupportedFormat => "Dùng Shared vì không có định dạng Exclusive tương thích.",
+        _ => $"Dùng Shared vì Windows từ chối mở Exclusive (0x{fallback.ErrorCode:X8})."
+    };
 }

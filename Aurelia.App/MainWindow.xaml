@@ -10,6 +10,9 @@
                     Style="{StaticResource AccentButtonStyle}" Click="OpenClicked" />
                 <Button x:Name="AudioOutputButton" Content="Kiểm tra đầu ra" Click="AudioOutputClicked" />
             </StackPanel>
+            <CheckBox x:Name="ExclusiveCheck" Content="Ưu tiên WASAPI Exclusive (thử nghiệm)"
+                ToolTipService.ToolTip="Aurelia dùng Shared nếu Windows không mở được Exclusive."
+                Click="PreferExclusiveClicked" />
             <StackPanel Spacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button x:Name="DriveButton" Content="Thêm từ Google Drive" Click="DriveClicked" IsEnabled="False" />

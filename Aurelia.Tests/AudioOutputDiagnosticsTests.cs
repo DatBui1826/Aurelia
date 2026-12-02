@@ -9,6 +9,16 @@ namespace Aurelia.Tests;
 
 public sealed class AudioOutputDiagnosticsTests(ITestOutputHelper log)
 {
+    [Fact]
+    public void ExclusivePreferenceCanBeSetBeforeOpeningAFile()
+    {
+        using var player = new LocalPlayer();
+        Assert.False(player.PreferExclusive);
+        player.SetPreferExclusive(true);
+        Assert.True(player.PreferExclusive);
+        Assert.False(player.HasPlaybackSession);
+    }
+
     [DefaultAudioDeviceFact]
     public void ProbeNamesTheSameDeviceAndDistinguishesValidBitsFromContainerBits()
     {
@@ -64,7 +74,7 @@ public sealed class AudioOutputDiagnosticsTests(ITestOutputHelper log)
     {
         foreach (WaveFormat input in AudioOutputDiagnostics.CreateProbeFormats())
         {
-            using var player = new WasapiPlayerBuilder().WithExclusiveMode().WithLatency(50).Build();
+            using var player = new WasapiPlayerBuilder().WithExclusiveMode().WithPollingSync().WithLatency(50).Build();
             string label = Describe(input);
             var capability = player.GetPlaybackCapability(input);
             if (!capability.Supported)
@@ -109,6 +119,130 @@ public sealed class AudioOutputDiagnosticsTests(ITestOutputHelper log)
             Assert.True(renderedMs >= 100, "The exclusive audio clock did not advance by 100 ms.");
             log.WriteLine($"{player.DeviceFriendlyName} | {label} -> {Describe(player.OutputWaveFormat)} | rendered {renderedMs:F1} ms in {stopwatch.Elapsed.TotalMilliseconds:F1} ms");
         }
+    }
+
+    [MeasureExclusiveFact]
+    public async Task SwitchExclusiveModesSeekAndReopenWithoutLosingPlayback()
+    {
+        using var directory = TestAudioDirectory.Create();
+        string wav = directory.WriteSilentWave("silence.wav", new WaveFormat(44100, 16, 2));
+        var unknownEncoding = (WaveFormatEncoding)0x1234;
+        string unsupported = directory.WriteSilentWave("unsupported.wav",
+            WaveFormat.CreateCustomFormat(unknownEncoding, 44100, 2, 176400, 4, 16));
+        using (var unsupportedReader = new WaveFileReader(unsupported))
+        {
+            Assert.Equal(unknownEncoding, unsupportedReader.WaveFormat.Encoding);
+        }
+        string flac = Environment.GetEnvironmentVariable(LocalPlaybackTests.FixtureVariable) ??
+            throw new InvalidOperationException("Set AURELIA_SMOKE_FLAC for the switching trial.");
+        var capabilities = AudioOutputDiagnostics.ReadDefault();
+
+        using var player = new LocalPlayer();
+        player.Open(wav);
+        Assert.Equal(PlaybackMode.Shared, player.Track!.OutputMode);
+        player.Seek(TimeSpan.FromSeconds(1));
+        player.SetPreferExclusive(true);
+        Assert.True(player.PreferExclusive);
+        Assert.False(player.GetSnapshot().IsPlaying);
+        Assert.InRange(player.GetSnapshot().Position.TotalMilliseconds, 990, 1010);
+        var mode44 = CheckMode(44100);
+
+        player.TogglePlayback();
+        await WaitForPlaybackAsync(TimeSpan.FromSeconds(1));
+        player.Seek(TimeSpan.FromSeconds(2));
+        await WaitForPlaybackAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(mode44, CheckMode(44100));
+
+        TimeSpan end = player.Track!.Duration;
+        player.Seek(end - TimeSpan.FromMilliseconds(200));
+        var completion = Stopwatch.StartNew();
+        TimeSpan lastRendered = TimeSpan.Zero;
+        var ended = player.GetSnapshot();
+        while (ended.IsPlaying && completion.Elapsed < TimeSpan.FromSeconds(4))
+        {
+            lastRendered = ended.Position;
+            await Task.Delay(10);
+            ended = player.GetSnapshot();
+        }
+        Assert.Null(ended.Error);
+        Assert.False(ended.IsPlaying);
+        Assert.Equal(end, ended.Position);
+        Assert.True(lastRendered >= end - TimeSpan.FromMilliseconds(60), $"Last render clock before EOF: {lastRendered}.");
+        player.TogglePlayback();
+        await WaitForPlaybackAsync(TimeSpan.Zero);
+        Assert.True(player.GetSnapshot().Position < TimeSpan.FromSeconds(1));
+
+        var beforeFailedOpen = player.GetSnapshot().Position;
+        Assert.NotNull(Record.Exception(() => player.Open(unsupported)));
+        Assert.Equal(Path.GetFileName(wav), player.Track!.FileName);
+        Assert.Equal(mode44, CheckMode(44100));
+        await WaitForPlaybackAsync(beforeFailedOpen);
+
+        player.Open(flac);
+        Assert.False(player.GetSnapshot().IsPlaying);
+        Assert.Equal(TimeSpan.Zero, player.GetSnapshot().Position);
+        var mode96 = CheckMode(96000);
+        if (capabilities.ExclusiveFormats.Single(row => row.Input is { SampleRate: 96000, ContainerBits: 24 }).Output is null)
+        {
+            Assert.Equal(PlaybackMode.Shared, mode96);
+            Assert.Equal(ExclusiveFallbackReason.UnsupportedFormat, player.Track!.Fallback!.Reason);
+        }
+
+        player.Open(wav);
+        Assert.Equal(mode44, CheckMode(44100));
+        player.TogglePlayback();
+        await WaitForPlaybackAsync(TimeSpan.Zero);
+        var before = player.GetSnapshot().Position;
+        player.SetPreferExclusive(false);
+        Assert.Equal(PlaybackMode.Shared, player.Track!.OutputMode);
+        Assert.Null(player.Track.Fallback);
+        await WaitForPlaybackAsync(before);
+
+        PlaybackMode CheckMode(int sampleRate)
+        {
+            var track = Assert.IsType<TrackDetails>(player.Track);
+            Assert.Equal(sampleRate, track.Output.SampleRate);
+            Assert.Equal(track.OutputMode == PlaybackMode.Shared, track.Fallback is not null);
+            log.WriteLine($"{track.OutputDeviceName} | {sampleRate} Hz | {track.OutputMode} {track.Fallback}");
+            return track.OutputMode;
+        }
+
+        async Task WaitForPlaybackAsync(TimeSpan start)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed < TimeSpan.FromSeconds(4))
+            {
+                var snapshot = player.GetSnapshot();
+                Assert.Null(snapshot.Error);
+                if (snapshot.IsPlaying && snapshot.Position > start + TimeSpan.FromMilliseconds(100))
+                {
+                    return;
+                }
+
+                await Task.Delay(10);
+            }
+
+            throw new TimeoutException($"Playback did not resume from {start}.");
+        }
+    }
+
+    private sealed class TestAudioDirectory(DirectoryInfo location) : IDisposable
+    {
+        public static TestAudioDirectory Create() => new(Directory.CreateTempSubdirectory("aurelia-exclusive-"));
+
+        public string WriteSilentWave(string name, WaveFormat format)
+        {
+            string path = Path.Combine(location.FullName, name);
+            using var writer = new WaveFileWriter(path, format);
+            byte[] second = new byte[format.AverageBytesPerSecond];
+            for (int index = 0; index < 6; index++)
+            {
+                writer.Write(second, 0, second.Length);
+            }
+            return path;
+        }
+
+        public void Dispose() => location.Delete(recursive: true);
     }
 
     private static float[] ReadSamples(IWaveProvider input, int count)

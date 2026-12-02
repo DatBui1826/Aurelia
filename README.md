@@ -58,6 +58,8 @@ Bấm **Kiểm tra đầu ra** để xem thiết bị mặc định của Window
 
 Với tai nghe dùng jack analog cắm vào DAC USB, tên đầu ra là tên DAC mà Windows nhận diện. Chọn preset theo tên tai nghe trong **EQ tham số**.
 
+Bật **Ưu tiên WASAPI Exclusive (thử nghiệm)** để thử mở luồng độc quyền trên thiết bị mặc định. **WASAPI Exclusive** trong thông số bài xác nhận chế độ đang dùng. Nếu thiết bị không có định dạng tương thích cùng tần số lấy mẫu, hoặc Windows từ chối mở luồng, Aurelia dùng Shared và hiển thị lý do. NAudio có thể chuyển đổi độ sâu bit hoặc số kênh để mở Exclusive. Khi luồng Exclusive đang mở, thiết bị đó dành cho Aurelia. Bỏ chọn tùy chọn để về Shared. [Cách WASAPI Exclusive hoạt động](https://naudio.github.io/NAudio/docs/WasapiPlayer.html)
+
 ### Kết quả đo trên Realtek, Windows 10 x64 build 19045
 
 | Phép thử | Kết quả |
@@ -68,7 +70,7 @@ Với tai nghe dùng jack analog cắm vào DAC USB, tên đầu ra là tên DAC
 | Exclusive 16 bit / 44,1 kHz stereo | Mở luồng với tín hiệu im lặng. Đồng hồ WASAPI tiến hơn 100 ms ở định dạng PCM 16 bit / 44,1 kHz. |
 | Exclusive 96 kHz stereo | Driver không báo định dạng tương thích cho PCM 24 bit, PCM 24 bit trong mẫu 32 bit hay float 32 bit. |
 
-Các giá trị PEQ đo tại luồng số trước WASAPI. Kết quả Exclusive xác nhận định dạng và đồng hồ render trên Realtek. Sonata BHD 2026 cần đo khi thiết bị xuất hiện trong Windows. Aurelia phát nhạc bằng Shared, còn luồng Exclusive được mở trong ca đo riêng. [Chế độ Exclusive của WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/exclusive-mode-streams)
+Các giá trị PEQ đo tại luồng số trước WASAPI. Kết quả Exclusive xác nhận định dạng và đồng hồ render trên Realtek. Sonata BHD 2026 cần đo khi thiết bị xuất hiện trong Windows. Shared là chế độ mặc định. [Chế độ Exclusive của WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/exclusive-mode-streams)
 
 Chạy ca Exclusive riêng để đầu ra có thể cấp quyền độc quyền trong lúc phát tín hiệu im lặng.
 

@@ -8,3 +8,5 @@
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 
 Để kiểm tra DAC USB, chọn DAC làm đầu ra trong **Cài đặt Windows → Hệ thống → Âm thanh**, rồi bấm **Kiểm tra đầu ra** trong Aurelia. Sau khi mở bài, dòng **Thiết bị phát** cho biết đầu ra của luồng đang dùng. Nếu tai nghe cắm vào DAC bằng jack analog, hãy chọn tên tai nghe riêng trong **EQ tham số → Preset theo mẫu tai nghe**.
+
+Để thử Exclusive, bật **Ưu tiên WASAPI Exclusive (thử nghiệm)** và mở mẫu `test-44100.flac` nếu gói có kèm. Ghi lại chế độ và định dạng luồng thực tế. Thử tua, tạm dừng rồi đổi sang mẫu `Aurelia-beta-24-96.flac`. Nếu Windows không cấp được luồng Exclusive, Aurelia hiển thị lý do và phát bằng Shared. Bỏ chọn tùy chọn để khôi phục Shared.

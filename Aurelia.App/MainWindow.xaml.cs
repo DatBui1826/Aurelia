@@ -144,15 +144,25 @@ public sealed partial class MainWindow : Window
         FormatDetails.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
         if (track is not null)
         {
-            string output = _player.HasPlaybackSession
-                ? $"{Describe(track.Output)} ({(track.IsEqualized ? "sau PEQ" : "luồng")})"
-                : "Chưa mở luồng";
-            string endpoint = _player.HasPlaybackSession ? track.OutputDeviceName ?? "Thiết bị mặc định" : "Chưa mở luồng";
-            FormatDetails.Text = $"Thiết bị phát · {endpoint}\n" +
+            bool hasSession = _player.HasPlaybackSession;
+            string endpoint = hasSession ? track.OutputDeviceName ?? "Thiết bị mặc định" : "Chưa mở luồng";
+            string details = $"Thiết bị phát · {endpoint}\n" +
                 $"Nguồn {track.Source.Encoding} · {Describe(track.Source)}\n" +
-                $"PCM giải mã · {Describe(track.Decoded)}\n" +
-                $"WASAPI Shared · {output}\n" +
-                $"Bộ trộn Windows · {Describe(track.Mix)}";
+                $"PCM giải mã · {SignalFormat(track.Decoded)}";
+            if (hasSession)
+            {
+                string role = track.IsEqualized ? "sau PEQ" : "luồng";
+                details += $"\nWASAPI {track.OutputMode} · {SignalFormat(track.Output)} ({role})";
+                if (track.OutputMode == PlaybackMode.Shared)
+                {
+                    details += $"\nBộ trộn Windows · {SignalFormat(track.Mix)}";
+                }
+                if (track.Fallback is { } fallback)
+                {
+                    details += $"\n{DescribeExclusiveFallback(fallback)}";
+                }
+            }
+            FormatDetails.Text = details;
         }
 
         _updatingTimeline = true;
@@ -199,6 +209,8 @@ public sealed partial class MainWindow : Window
         bool ready = !_busy && _driveCancellation is null;
         OpenButton.IsEnabled = ready;
         AudioOutputButton.IsEnabled = ready;
+        ExclusiveCheck.IsEnabled = ready;
+        ExclusiveCheck.IsChecked = _player.PreferExclusive;
         PlayButton.IsEnabled = ready && _player.Track is not null;
         Timeline.IsEnabled = PlayButton.IsEnabled;
         EqConfigureButton.IsEnabled = ready;
