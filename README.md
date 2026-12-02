@@ -44,6 +44,21 @@ Aurelia lưu kết nối Drive bằng mã hóa theo tài khoản Windows. Nếu 
 
 [Google Picker cho ứng dụng desktop](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker) · [OAuth cho ứng dụng desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
 
+### Thử nghiệm phát theo từng đoạn từ Drive (C06)
+
+Phép đo dùng một FLAC 42,58 MiB, 24 bit / 44,1 kHz, dài 3 phút 26 giây từ Google Drive thật. Máy thử chạy Windows 10 x64 build 19045 với NAudio 3.3.0, Media Foundation và WASAPI Shared. Mỗi lượt bắt đầu từ bộ nhớ đệm trống. Thời gian bắt đầu phát tính từ lúc kiểm tra metadata trên Drive đến khi WASAPI báo đã render. Lượt tải toàn bộ dùng luồng tải và kiểm tra checksum của Aurelia.
+
+| Cách đọc | Bắt đầu phát (3 lượt) | Tua tới 2:44,8 (3 lượt) |
+| --- | --- | --- |
+| Đọc theo đoạn 512 KiB | 2,90 / 2,22 / 1,71 giây | 5,88 / 4,90 / 4,05 giây |
+| Tải toàn bộ trước | 28,89 / 19,55 / 35,95 giây | 59 / 45 / 43 ms |
+
+Drive trả `206 Partial Content` với `Content-Range` khớp yêu cầu. Mỗi lượt chỉ cần 512 KiB để bắt đầu phát. Khi tua, bộ giải mã đọc thêm ba đoạn chưa tải, bắt đầu ở vị trí byte 33 MiB. Tổng dữ liệu đã đọc sau khi tua là 2 MiB. 1.024 byte PCM đầu tiên sau khi tua khớp với bản tải toàn bộ trong cả ba lượt. [Tài liệu tải theo đoạn của Google Drive](https://developers.google.com/workspace/drive/api/guides/manage-downloads#partial_download)
+
+Để thử đường dự phòng, phép đo bỏ header `Range` để nhận `200 OK`. Bản thử bỏ phản hồi đó, chuyển sang tải toàn bộ kèm kiểm tra checksum và bắt đầu phát sau 27,23 giây.
+
+Beta tiếp tục tải toàn bộ bài theo yêu cầu trước khi phát. Đọc theo đoạn rút ngắn thời gian mở bài trên mạng thử, nhưng khi tua tới vùng chưa tải vẫn phải chờ nhiều giây. Phép đo thực hiện trên một file và một kết nối. Độ ổn định khi phát liên tục và khi mạng thay đổi vẫn cần đo trước khi đưa cách phát theo từng đoạn vào ứng dụng.
+
 ## Lời đồng bộ từ file .lrc
 
 - Với bài trên máy, đặt file `.lrc` UTF-8 cùng thư mục và cùng tên với file nhạc, ví dụ `Bai hat.flac` và `Bai hat.lrc`. Aurelia sẽ tìm lời khi mở bài.
