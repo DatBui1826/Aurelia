@@ -7,16 +7,15 @@ using System.Text.Json;
 
 namespace Aurelia.App.Drive;
 
-internal sealed class DriveException(string message, HttpStatusCode? status = null) : Exception(message)
-{
-    public HttpStatusCode? Status { get; } = status;
-}
-
-internal sealed class DriveClient(string credentialsPath, DriveConnectionStore store)
+internal sealed class DriveClient(string credentialsPath, DriveConnectionStore store, HttpClient? http = null)
 {
     private const string DriveFileScope = "https://www.googleapis.com/auth/drive.file";
     private const string DriveUrl = "https://www.googleapis.com/drive/v3/";
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false });
+    private static readonly HttpClient DefaultHttp = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(8)
+    };
+    private readonly HttpClient _http = http ?? DefaultHttp;
     private AccessToken? _token;
     private DriveConnection? _connection;
 
@@ -44,7 +43,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
                     tracks.Add(track);
                 }
             }
-            catch (DriveException exception) when (exception.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+            catch (DriveException exception) when (exception.FileUnavailable)
             {
                 // An individual selection can lose its Drive permission while other files remain accessible.
             }
@@ -77,22 +76,44 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
 
     public async Task<(DriveTrack Track, string Token)> CheckTrackAsync(DriveTrack track, CancellationToken cancellationToken)
     {
-        string token = await GetAccessTokenAsync(track.AccountId, cancellationToken).ConfigureAwait(false);
-        DriveTrack current = await GetTrackAsync(track.AccountId, track.FileId, token, cancellationToken).ConfigureAwait(false)
-            ?? throw new DriveException("File này không còn là FLAC có thể tải từ Google Drive.");
-        return (current, token);
+        try
+        {
+            string token = await GetAccessTokenAsync(track.AccountId, cancellationToken).ConfigureAwait(false);
+            DriveTrack current = await GetTrackAsync(track.AccountId, track.FileId, token, cancellationToken).ConfigureAwait(false)
+                ?? throw new DriveException("File này không còn là FLAC có thể tải từ Google Drive.", fileUnavailable: true);
+            return (current, token);
+        }
+        catch (DriveException exception) when (exception.Status == HttpStatusCode.Unauthorized)
+        {
+            ForgetRejectedConnection(_connection);
+            throw;
+        }
     }
 
-    public static async Task<HttpResponseMessage> OpenDownloadAsync(DriveTrack track, string token,
+    public async Task<bool> HasSavedConnectionAsync(string accountId, CancellationToken cancellationToken)
+    {
+        var (clientId, _) = await ReadClientAsync(cancellationToken).ConfigureAwait(false);
+        return store.Read() is { } connection && connection.AccountId == accountId && connection.ClientId == clientId;
+    }
+
+    public async Task<HttpResponseMessage> OpenDownloadAsync(DriveTrack track, string token,
         CancellationToken cancellationToken)
     {
         using var request = DriveRequest(FileUrl(track.FileId) + "?alt=media&supportsAllDrives=true", token);
-        var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         try
         {
-            RequireDriveSuccess(response, "tải file");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            await RequireDriveSuccessAsync(response, "tải file", timeout.Token).ConfigureAwait(false);
             return response;
+        }
+        catch (DriveException exception) when (exception.Status == HttpStatusCode.Unauthorized)
+        {
+            response.Dispose();
+            ForgetRejectedConnection(_connection);
+            throw;
         }
         catch
         {
@@ -192,11 +213,20 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
             return token.Value;
         }
 
-        var refreshed = await RequestTokenAsync(clientId, secret, new Dictionary<string, string>
+        AccessToken refreshed;
+        try
         {
-            ["grant_type"] = "refresh_token",
-            ["refresh_token"] = connection.RefreshToken
-        }, cancellationToken).ConfigureAwait(false);
+            refreshed = await DriveRetry.RunAsync(cancel => RequestTokenAsync(clientId, secret, new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = connection.RefreshToken
+            }, cancel), cancellationToken).ConfigureAwait(false);
+        }
+        catch (DriveException exception) when (exception.NeedsReconnect)
+        {
+            ForgetRejectedConnection(connection);
+            throw;
+        }
         if (!string.IsNullOrEmpty(refreshed.RefreshToken) && refreshed.RefreshToken != connection.RefreshToken)
         {
             connection = connection with { RefreshToken = refreshed.RefreshToken };
@@ -213,6 +243,14 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         store.Save(connection);
         _connection = connection;
         _token = token;
+    }
+
+    private void ForgetRejectedConnection(DriveConnection? connection)
+    {
+        if (connection is not null && store.Read() == connection)
+        {
+            Disconnect();
+        }
     }
 
     private async Task<(string ClientId, string? Secret)> ReadClientAsync(CancellationToken cancellationToken)
@@ -234,7 +272,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         return (id, ReadString(installed, "client_secret"));
     }
 
-    private static async Task<AccessToken> RequestTokenAsync(string clientId, string? secret, Dictionary<string, string> parameters,
+    private async Task<AccessToken> RequestTokenAsync(string clientId, string? secret, Dictionary<string, string> parameters,
         CancellationToken cancellationToken)
     {
         parameters["client_id"] = clientId;
@@ -244,15 +282,22 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         }
 
         using var content = new FormUrlEncodedContent(parameters);
-        using var response = await Http.PostAsync("https://oauth2.googleapis.com/token", content, cancellationToken)
+        using var response = await _http.PostAsync("https://oauth2.googleapis.com/token", content, cancellationToken)
             .ConfigureAwait(false);
+        if (DriveRetry.IsTemporaryStatus(response.StatusCode) || response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            await RequireDriveSuccessAsync(response, "xác thực kết nối", cancellationToken).ConfigureAwait(false);
+        }
+
         await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var json = await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw new DriveException(ReadString(json.RootElement, "error") == "invalid_grant"
+            bool invalidGrant = ReadString(json.RootElement, "error") == "invalid_grant";
+            throw new DriveException(invalidGrant
                 ? "Quyền Google Drive đã hết hạn hoặc đã bị thu hồi. Hãy bấm Kết nối lại."
-                : $"Google không xác thực được kết nối Drive (HTTP {(int)response.StatusCode}).");
+                : $"Google không xác thực được kết nối Drive (HTTP {(int)response.StatusCode}).",
+                needsReconnect: invalidGrant);
         }
 
         string? token = ReadString(json.RootElement, "access_token");
@@ -266,7 +311,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         return new AccessToken(token, ReadString(json.RootElement, "refresh_token"), expires);
     }
 
-    private static async Task<DriveTrack?> GetTrackAsync(string accountId, string fileId, string token,
+    private async Task<DriveTrack?> GetTrackAsync(string accountId, string fileId, string token,
         CancellationToken cancellationToken)
     {
         using var metadata = await ReadDriveJsonAsync(FileUrl(fileId) +
@@ -288,35 +333,73 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         return new DriveTrack(accountId, fileId, name, size, revision, md5);
     }
 
-    private static async Task<JsonDocument> ReadDriveJsonAsync(string url, string token, string action,
-        CancellationToken cancellationToken)
-    {
-        using var request = DriveRequest(url, token);
-        using var response = await Http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        RequireDriveSuccess(response, action);
-        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken).ConfigureAwait(false);
-    }
+    private Task<JsonDocument> ReadDriveJsonAsync(string url, string token, string action,
+        CancellationToken cancellationToken) => DriveRetry.RunAsync(async cancel =>
+        {
+            using var request = DriveRequest(url, token);
+            using var response = await _http.SendAsync(request, cancel).ConfigureAwait(false);
+            await RequireDriveSuccessAsync(response, action, cancel).ConfigureAwait(false);
+            await using var body = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
+            return await JsonDocument.ParseAsync(body, cancellationToken: cancel).ConfigureAwait(false);
+        }, cancellationToken);
 
     private static string FileUrl(string id) => DriveUrl + "files/" + Uri.EscapeDataString(id);
 
     private static HttpRequestMessage DriveRequest(string url, string token)
         => new(HttpMethod.Get, url) { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) } };
 
-    private static void RequireDriveSuccess(HttpResponseMessage response, string action)
+    internal static async Task RequireDriveSuccessAsync(HttpResponseMessage response, string action,
+        CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
         {
             return;
         }
 
-        throw new DriveException(response.StatusCode switch
+        HttpStatusCode status = response.StatusCode;
+        bool rateLimited = status == HttpStatusCode.TooManyRequests;
+        bool quotaExceeded = false;
+        if (status == HttpStatusCode.Forbidden)
+        {
+            try
+            {
+                string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                using var json = JsonDocument.Parse(body);
+                if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                    json.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object &&
+                    error.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var entry in errors.EnumerateArray())
+                    {
+                        string? reason = ReadString(entry, "reason");
+                        rateLimited |= reason is "rateLimitExceeded" or "userRateLimitExceeded";
+                        quotaExceeded |= reason is "dailyLimitExceeded" or "downloadQuotaExceeded" or "quotaExceeded" or
+                            "storageQuotaExceeded";
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Drive can return a non-JSON permission response.
+            }
+        }
+
+        var header = response.Headers.RetryAfter;
+        TimeSpan? retryAfter = header?.Delta ?? (header?.Date - DateTimeOffset.UtcNow);
+        if (rateLimited || quotaExceeded)
+        {
+            throw new DriveException("Google Drive đang giới hạn yêu cầu hoặc lượt tải. Hãy thử lại sau.",
+                status, retryable: rateLimited && !quotaExceeded, retryAfter: retryAfter);
+        }
+
+        throw new DriveException(status switch
         {
             HttpStatusCode.Unauthorized => "Kết nối Google Drive không còn hiệu lực. Hãy bấm Kết nối lại.",
-            HttpStatusCode.Forbidden or HttpStatusCode.NotFound => "Google Drive từ chối truy cập. Hãy kiểm tra quyền tải hoặc chọn lại file.",
-            HttpStatusCode.TooManyRequests => "Google Drive đang giới hạn yêu cầu. Hãy thử lại sau.",
-            _ => $"Google Drive không thể {action} (HTTP {(int)response.StatusCode})."
-        }, response.StatusCode);
+            HttpStatusCode.Forbidden or HttpStatusCode.NotFound => "File không còn truy cập được. Hãy kiểm tra quyền tải hoặc chọn lại file.",
+            _ => $"Google Drive không thể {action} (HTTP {(int)status})."
+        }, status, retryable: DriveRetry.IsTemporaryStatus(status), retryAfter: retryAfter,
+            fileUnavailable: status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound,
+            needsReconnect: status == HttpStatusCode.Unauthorized);
     }
 
     private static string? ReadString(JsonElement json, string property)

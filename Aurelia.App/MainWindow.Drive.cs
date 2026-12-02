@@ -93,13 +93,10 @@ public sealed partial class MainWindow
             return;
         }
 
-        await RunDriveAsync("Đang kiểm tra file trên Google Drive…", async (_, cancellationToken) =>
+        await RunDriveAsync("Đang kiểm tra file trên Google Drive…", async (status, cancellationToken) =>
         {
             _loadingDriveTrack = selected;
             UpdateDriveControls();
-            var (track, token) = await _drive.CheckTrackAsync(selected, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            ShowDriveStatus(InfoBarSeverity.Informational, $"Đang chuẩn bị {track.Name}…");
             var progress = new Progress<double>(percent =>
             {
                 if (!_closing && !cancellationToken.IsCancellationRequested && _driveCancellation is not null)
@@ -109,19 +106,23 @@ public sealed partial class MainWindow
                 }
             });
 
-            string lyricsKey = LyricsTrack.DriveKey(track.AccountId, track.FileId);
-            LyricsPrefetch? prefetch = StartLyricsPrefetch(track, lyricsKey, cancellationToken);
+            string lyricsKey = LyricsTrack.DriveKey(selected.AccountId, selected.FileId);
+            LyricsPrefetch? prefetch = null;
             DriveCache.CachedTrack? cached = null;
             try
             {
-                cached = await _cache.GetAsync(track, cancel => DriveClient.OpenDownloadAsync(track, token, cancel),
-                    progress, cancellationToken);
+                var playback = new DrivePlayback(_drive, _library, _cache);
+                var (track, file, offline) = await Task.Run(() => playback.PrepareAsync(selected, current =>
+                {
+                    status.Report($"Đang chuẩn bị {current.Name}…");
+                    prefetch = StartLyricsPrefetch(current, lyricsKey, cancellationToken);
+                }, progress, cancellationToken), cancellationToken);
+                cached = file;
                 cancellationToken.ThrowIfCancellationRequested();
                 _loadingDriveTrack = null;
                 UpdateDriveControls();
                 if (track != selected)
                 {
-                    await Task.Run(() => _library.Save([track]), cancellationToken);
                     await RefreshLibraryAsync(track);
                 }
 
@@ -134,11 +135,15 @@ public sealed partial class MainWindow
                     _playingCacheFile = cached;
                     cached = null;
                     _playingDriveName = track.Name;
-                    _openedLyricsTrack = LyricsTrack.ForDriveFile(lyricsKey, path, track.Name, track.Revision, prefetch);
+                    _openedLyricsTrack = LyricsTrack.ForDriveFile(lyricsKey, path, track.Name, track.Revision, prefetch, offline);
                     prefetch = null;
                     _player.TogglePlayback();
                 }, cancellationToken), propagateError: true);
-                if (!_closing)
+                if (offline)
+                {
+                    ShowDriveStatus(InfoBarSeverity.Informational, $"Đang phát ngoại tuyến bản đã tải của {track.Name}.");
+                }
+                else if (!_closing)
                 {
                     DriveNotice.IsOpen = false;
                 }
@@ -150,6 +155,55 @@ public sealed partial class MainWindow
             }
         });
     }
+
+    private async void ManageDriveCacheClicked(object sender, RoutedEventArgs args)
+    {
+        await RunDriveAsync("Đang tính dung lượng bộ nhớ đệm…", async (_, cancellationToken) =>
+        {
+            var usage = await Task.Run(_cache.Measure, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_closing || Content.XamlRoot is not { } root)
+            {
+                return;
+            }
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                Title = "Bộ nhớ đệm Google Drive",
+                Content = new TextBlock
+                {
+                    Text = $"Đang dùng {FormatCacheBytes(usage.Bytes)} trên {FormatCacheBytes(usage.Limit)}. " +
+                        "Các bài đã tải có thể nghe ngoại tuyến. Dọn bộ nhớ đệm giữ lại bài đang mở.",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                PrimaryButtonText = "Dọn bộ nhớ đệm",
+                IsPrimaryButtonEnabled = usage.Bytes > 0,
+                CloseButtonText = "Đóng",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                if (!_closing)
+                {
+                    DriveNotice.IsOpen = false;
+                }
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var remaining = await Task.Run(_cache.Clear, cancellationToken);
+            ShowDriveStatus(InfoBarSeverity.Success, $"Đã dọn bộ nhớ đệm. Còn dùng {FormatCacheBytes(remaining.Bytes)}.");
+        });
+    }
+
+    private static string FormatCacheBytes(long bytes) => bytes switch
+    {
+        >= 1024L * 1024 * 1024 => $"{bytes / (1024d * 1024 * 1024):0.##} GiB",
+        >= 1024 * 1024 => $"{bytes / (1024d * 1024):0.##} MiB",
+        >= 1024 => $"{bytes / 1024d:0.##} KiB",
+        _ => $"{bytes} B"
+    };
 
     private async void ReconnectDriveClicked(object sender, RoutedEventArgs args)
     {
@@ -217,6 +271,11 @@ public sealed partial class MainWindow
         {
             if (!_closing)
             {
+                if (exception is DriveException { NeedsReconnect: true })
+                {
+                    _driveConnected = File.Exists(Path.Combine(DataDirectory, "drive-connection.bin"));
+                }
+
                 string message = exception switch
                 {
                     DriveException => exception.Message,
@@ -254,6 +313,7 @@ public sealed partial class MainWindow
         PlayDriveButton.IsEnabled = ready && DriveTracks.SelectedItem is DriveTrack;
         ReconnectDriveButton.IsEnabled = ready;
         DisconnectDriveButton.IsEnabled = ready && _driveConnected;
+        ManageDriveCacheButton.IsEnabled = ready;
         CancelDriveButton.Visibility = _driveCancellation is not null && !_busy ? Visibility.Visible : Visibility.Collapsed;
         DriveTracks.IsEnabled = ready || _loadingDriveTrack is not null;
     }

@@ -36,7 +36,9 @@ FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Founda
 4. Bấm **Thêm từ Google Drive**, đăng nhập và chọn một hoặc nhiều file `.flac` trong trình duyệt. Các bài đã chọn sẽ hiện trong **Thư viện Google Drive** và còn ở đó sau khi mở lại Aurelia.
 5. Chọn một bài rồi bấm **Phát bài đã chọn**. Aurelia kiểm tra quyền và phiên bản file trên Drive, tải bài vào bộ nhớ đệm khi cần, rồi phát. Bấm **Hủy** hoặc chọn bài khác nếu muốn dừng lần tải đang chạy.
 
-Thư viện và bộ nhớ đệm nằm trong `%LOCALAPPDATA%\Aurelia`. Bộ nhớ đệm giới hạn 1 GiB và tự dọn những bài ít dùng khi cần thêm chỗ. Aurelia kiểm tra quyền truy cập qua mạng trước mỗi lần mở bài Drive, kể cả bài còn trong bộ nhớ đệm.
+Thư viện và bộ nhớ đệm nằm trong `%LOCALAPPDATA%\Aurelia`. Bộ nhớ đệm giới hạn 1 GiB và tự dọn những bài ít dùng khi cần thêm chỗ. Bấm **Bộ nhớ đệm** để xem dung lượng hoặc dọn các bản đã tải. Aurelia giữ lại bài đang mở và danh sách bài trong thư viện.
+
+Khi có mạng, Aurelia kiểm tra lại quyền truy cập và phiên bản file trước khi phát. Nếu không kết nối được với Google, bạn có thể nghe bản đã tải của tài khoản Drive đang kết nối và xem lời đã lưu trên máy. Nếu Google báo file đã xóa hoặc mất quyền, cần cấp lại quyền hoặc chọn lại file để nghe từ Drive hay từ bộ nhớ đệm.
 
 Aurelia lưu kết nối Drive bằng mã hóa theo tài khoản Windows. Nếu Google báo quyền đã hết hạn hoặc bạn cần đổi tài khoản, bấm **Kết nối lại**. **Ngắt kết nối** xóa thông tin đăng nhập đã lưu trên máy và giữ danh sách bài. Khi dự án Google dùng **External / Testing**, bạn có thể cần kết nối lại sau 7 ngày.
 

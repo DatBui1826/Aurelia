@@ -54,6 +54,35 @@ internal sealed class DriveLibrary(string path)
         transaction.Commit();
     }
 
+    public DriveTrack? FindOfflineTrack(DriveTrack selected)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT name, size, revision, md5 FROM tracks
+            WHERE account_id = $account AND file_id = $file AND NOT EXISTS (
+                SELECT 1 FROM drive_offline_blocks WHERE account_id = $account AND file_id = $file
+            )
+            """;
+        command.Parameters.AddWithValue("$account", selected.AccountId);
+        command.Parameters.AddWithValue("$file", selected.FileId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new DriveTrack(selected.AccountId, selected.FileId, reader.GetString(0), reader.GetInt64(1),
+            reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3)) : null;
+    }
+
+    public void SetOfflineBlocked(DriveTrack track, bool blocked)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = blocked
+            ? "INSERT OR IGNORE INTO drive_offline_blocks (account_id, file_id) VALUES ($account, $file)"
+            : "DELETE FROM drive_offline_blocks WHERE account_id = $account AND file_id = $file";
+        command.Parameters.AddWithValue("$account", track.AccountId);
+        command.Parameters.AddWithValue("$file", track.FileId);
+        command.ExecuteNonQuery();
+    }
+
     private SqliteConnection Open()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -72,7 +101,11 @@ internal sealed class DriveLibrary(string path)
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL,
                     size INTEGER NOT NULL, revision TEXT NOT NULL, md5 TEXT,
                     PRIMARY KEY (account_id, file_id)
-                )
+                );
+                CREATE TABLE IF NOT EXISTS drive_offline_blocks (
+                    account_id TEXT NOT NULL, file_id TEXT NOT NULL,
+                    PRIMARY KEY (account_id, file_id)
+                );
                 """;
             command.ExecuteNonQuery();
             return connection;

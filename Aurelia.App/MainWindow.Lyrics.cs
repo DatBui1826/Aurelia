@@ -22,13 +22,13 @@ public sealed partial class MainWindow
     private int _activeLyricsLine = -1;
 
     private sealed record LyricsTrack(string Key, string AudioPath, string Name, string? Sidecar,
-        string? DriveRevision = null, LyricsPrefetch? Prefetch = null)
+        string? DriveRevision = null, LyricsPrefetch? Prefetch = null, bool Offline = false)
     {
         public static LyricsTrack ForLocalFile(string path) => new("local:" + path.ToUpperInvariant(),
             path, Path.GetFileName(path), Path.ChangeExtension(path, ".lrc"));
 
-        public static LyricsTrack ForDriveFile(string key, string path, string name, string revision, LyricsPrefetch? prefetch) =>
-            new(key, path, name, null, revision, prefetch);
+        public static LyricsTrack ForDriveFile(string key, string path, string name, string revision,
+            LyricsPrefetch? prefetch, bool offline) => new(key, path, name, null, revision, prefetch, offline);
 
         public static string DriveKey(string accountId, string fileId) =>
             "drive:" + JsonSerializer.Serialize(new[] { accountId, fileId });
@@ -104,6 +104,12 @@ public sealed partial class MainWindow
             if (cached is not null)
             {
                 SetOnlineLyrics(cached, offset);
+                return;
+            }
+
+            if (track.Offline)
+            {
+                SetLyrics(null, offset, "Chưa có lời lưu trên máy. Bạn có thể chọn một file .lrc.");
                 return;
             }
 

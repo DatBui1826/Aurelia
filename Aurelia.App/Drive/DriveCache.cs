@@ -6,6 +6,8 @@ namespace Aurelia.App.Drive;
 
 internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 * 1024)
 {
+    internal sealed record Usage(long Bytes, long Limit);
+
     internal sealed class CachedTrack(FileStream stream) : IDisposable
     {
         public string Path => stream.Name;
@@ -22,32 +24,99 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
 
         Directory.CreateDirectory(directory);
         using var cacheLock = LockCache();
-        string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new[] { track.AccountId, track.FileId, track.Revision })));
-        string path = Path.Combine(directory, key + ".flac");
-        var existing = new FileInfo(path);
-        if (existing.Exists && existing.Length == track.Size)
+        string path = TrackPath(track);
+        if (TryOpen(track) is { } existing)
         {
-            return OpenCachedTrack(path);
+            return existing;
         }
 
         DeleteIfPresent(path);
         ReserveSpace(track.Size);
-        string partialPath = Path.Combine(directory, key + ".part");
+        string partialPath = Path.ChangeExtension(path, ".part");
+        return await DriveRetry.RunAsync(async cancel =>
+        {
+            progress.Report(0);
+            try
+            {
+                using var response = await download(cancel).ConfigureAwait(false);
+                await using var source = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
+                await DownloadFileAsync(source, partialPath, track, progress, cancel).ConfigureAwait(false);
+                cancel.ThrowIfCancellationRequested();
+                File.Move(partialPath, path);
+                return OpenCachedTrack(path);
+            }
+            finally
+            {
+                DeleteIfPresent(partialPath);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public CachedTrack? TryOpen(DriveTrack track)
+    {
+        string path = TrackPath(track);
+        var existing = new FileInfo(path);
+        if (!existing.Exists || existing.Length != track.Size)
+        {
+            return null;
+        }
+
         try
         {
-            using var response = await download(cancellationToken).ConfigureAwait(false);
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            await DownloadFileAsync(source, partialPath, track, progress, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(partialPath, path);
             return OpenCachedTrack(path);
         }
-        finally
+        catch (FileNotFoundException)
         {
-            DeleteIfPresent(partialPath);
+            return null;
         }
     }
+
+    public Usage Measure()
+    {
+        long used = 0;
+        foreach (var file in CacheFiles())
+        {
+            try
+            {
+                used += file.Length;
+            }
+            catch (FileNotFoundException)
+            {
+                // A concurrent download can promote a partial file after enumeration.
+            }
+        }
+
+        return new Usage(used, maxBytes);
+    }
+
+    public Usage Clear()
+    {
+        if (!Directory.Exists(directory))
+        {
+            return new Usage(0, maxBytes);
+        }
+
+        using var cacheLock = LockCache();
+        foreach (var file in CacheFiles())
+        {
+            TryDeleteUnused(file);
+        }
+
+        return Measure();
+    }
+
+    private string TrackPath(DriveTrack track)
+    {
+        string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new[] { track.AccountId, track.FileId, track.Revision })));
+        return Path.Combine(directory, key + ".flac");
+    }
+
+    private IEnumerable<FileInfo> CacheFiles() => Directory.Exists(directory)
+        ? new DirectoryInfo(directory).EnumerateFiles().Where(file =>
+            file.Extension is ".flac" or ".part" &&
+            Path.GetFileNameWithoutExtension(file.Name) is { Length: 64 } key && key.All(Uri.IsHexDigit))
+        : [];
 
     private static async Task DownloadFileAsync(Stream source, string path, DriveTrack track, IProgress<double> progress,
         CancellationToken cancellationToken)
@@ -56,7 +125,10 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
             bufferSize: 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var checksum = track.Md5 is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var header = new byte[42];
-        await source.ReadExactlyAsync(header, cancellationToken).ConfigureAwait(false);
+        if (await ReadDownloadAsync(source, header, header.Length, cancellationToken).ConfigureAwait(false) != header.Length)
+        {
+            throw InterruptedDownload();
+        }
         using (var flacHeader = new MemoryStream(header, writable: false))
         {
             TrackFormat.ReadFlac(flacHeader);
@@ -68,7 +140,7 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
         long bytes = header.Length;
         int previousPercent = -1;
         int read;
-        while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        while ((read = await ReadDownloadAsync(source, buffer, 1, cancellationToken).ConfigureAwait(false)) > 0)
         {
             bytes += read;
             if (bytes > track.Size)
@@ -86,7 +158,12 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
             }
         }
 
-        if (bytes != track.Size || checksum is not null &&
+        if (bytes < track.Size)
+        {
+            throw InterruptedDownload();
+        }
+
+        if (checksum is not null &&
             !Convert.ToHexString(checksum.GetHashAndReset()).Equals(track.Md5, StringComparison.OrdinalIgnoreCase))
         {
             throw new DriveException("File tải về thiếu dữ liệu hoặc đã thay đổi trên Drive. Hãy thử lại.");
@@ -95,13 +172,36 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
         progress.Report(100);
     }
 
+    private static async ValueTask<int> ReadDownloadAsync(Stream source, Memory<byte> buffer, int minimumBytes,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            return await source.ReadAtLeastAsync(buffer, minimumBytes, false, timeout.Token).ConfigureAwait(false);
+        }
+        catch (IOException exception)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw InterruptedDownload(exception);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw InterruptedDownload(exception);
+        }
+    }
+
+    private static DriveException InterruptedDownload(Exception? cause = null) =>
+        new("Tải bài từ Google Drive bị gián đoạn. Hãy kiểm tra mạng rồi thử lại.", retryable: true, innerException: cause);
+
     private FileStream LockCache()
     {
         try
         {
             return new FileStream(Path.Combine(directory, ".cache.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
-        catch (IOException)
+        catch (IOException exception) when (IsInUse(exception))
         {
             throw new DriveException("Một cửa sổ Aurelia khác đang tải bài. Hãy thử lại sau.");
         }
@@ -109,13 +209,13 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
 
     private void ReserveSpace(long bytes)
     {
-        foreach (var file in Directory.EnumerateFiles(directory, "*.part"))
+        var files = CacheFiles().ToList();
+        foreach (var file in files.Where(file => file.Extension == ".part"))
         {
-            DeleteIfPresent(file);
+            file.Delete();
         }
 
-        var cachedFiles = new DirectoryInfo(directory).EnumerateFiles("*.flac")
-            .OrderBy(file => file.LastWriteTimeUtc).ToList();
+        var cachedFiles = files.Where(file => file.Extension == ".flac").OrderBy(file => file.LastWriteTimeUtc).ToList();
         long used = cachedFiles.Sum(file => file.Length);
         foreach (var file in cachedFiles)
         {
@@ -125,14 +225,9 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
             }
 
             long size = file.Length;
-            try
+            if (TryDeleteUnused(file))
             {
-                file.Delete();
                 used -= size;
-            }
-            catch (IOException)
-            {
-                // Another window may be playing this file. Keep it and try the next one.
             }
         }
 
@@ -141,6 +236,21 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
             throw new DriveException("Bộ nhớ đệm đang đầy. Hãy đóng bài đang dùng rồi thử lại.");
         }
     }
+
+    private static bool TryDeleteUnused(FileInfo file)
+    {
+        try
+        {
+            file.Delete();
+            return true;
+        }
+        catch (IOException exception) when (IsInUse(exception))
+        {
+            return false;
+        }
+    }
+
+    private static bool IsInUse(IOException exception) => (exception.HResult & 0xffff) is 32 or 33;
 
     private static CachedTrack OpenCachedTrack(string path)
     {
