@@ -23,10 +23,11 @@ FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Founda
 
 ## Kết quả kiểm tra beta x64
 
-- Build Release x64 bằng .NET SDK 10.0.404 trên Windows 10 22H2 build 19045 không có lỗi hay cảnh báo. 19 test tự động đạt, gồm mở lại cache, tự dọn theo lần sử dụng gần nhất, giữ bài đang mở và hủy tải.
+- Build Release x64 bằng .NET SDK 10.0.404 trên Windows 10 22H2 build 19045 không có lỗi hay cảnh báo. 24 test tự động đạt, gồm kiểm tra cache, phản hồi hủy Picker, lưu lời thường và ưu tiên lời chọn tay khi kết quả LRCLIB đến muộn.
 - Phát, tạm dừng, tiếp tục và tua qua WASAPI Shared với FLAC local stereo 16 bit / 44,1 kHz, FLAC local 24 bit / 96 kHz và WAV PCM 24 bit / 96 kHz. Với FLAC 24/96, PCM giải mã và luồng WASAPI đều báo 24 bit / 96 kHz. Bộ trộn của thiết bị thử báo float 32 bit / 48 kHz.
 - Tải một FLAC thật 24 bit / 48 kHz từ Drive vào bộ nhớ đệm thử trống và quan sát tiến độ. Cùng bài phát và tua được từ bản sao local. Định dạng âm thanh và 4.092 byte PCM đầu sau giải mã khớp giữa hai đường phát.
 - Giao diện tô sáng lời theo thời gian, bấm dòng ở mốc 0:04 tua đúng vị trí. Sau khi khởi động lại, thư viện Drive xuất hiện và độ lệch lời 100 ms của mẫu local được giữ. Một bài Drive đã cấp quyền phát và hiển thị lời đồng bộ LRCLIB.
+- Đã hủy thao tác trong Aurelia hai lần khi đang chờ Google Picker. Nút thêm bài dùng lại được ngay, thư viện vẫn giữ đủ 5 bài thử. Khi chuyển từ một bài Drive có lời LRCLIB sang bài chưa tìm thấy lời khớp, Aurelia bỏ lời bài cũ và bài mới tiếp tục phát.
 - Kiểm thử mô phỏng xác nhận phát từ cache sau khi mở lại trong điều kiện mất mạng, giữ file đang mở khi dọn cache, tải lại khi luồng gián đoạn, xử lý giới hạn yêu cầu và chặn file đã mất quyền. Các ca này dùng bộ nhớ đệm thử riêng.
 
 Trong phép đo tạm dừng trên thiết bị thử, vị trí render còn tiến khoảng 0,20–0,21 giây sau lệnh rồi giữ nguyên. Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm tra trên Windows 11 x64 sạch còn cần chạy với cùng một FLAC 24/96 ở cả local và Drive. Các file Drive đã cấp quyền ở đợt thử này có sample rate tối đa 48 kHz. Chưa thử USB DAC.
