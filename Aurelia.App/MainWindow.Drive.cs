@@ -109,10 +109,13 @@ public sealed partial class MainWindow
                 }
             });
 
-            DriveCache.CachedTrack? cached = await _cache.GetAsync(track,
-                cancel => DriveClient.OpenDownloadAsync(track, token, cancel), progress, cancellationToken);
+            string lyricsKey = LyricsTrack.DriveKey(track.AccountId, track.FileId);
+            LyricsPrefetch? prefetch = StartLyricsPrefetch(track, lyricsKey, cancellationToken);
+            DriveCache.CachedTrack? cached = null;
             try
             {
+                cached = await _cache.GetAsync(track, cancel => DriveClient.OpenDownloadAsync(track, token, cancel),
+                    progress, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 _loadingDriveTrack = null;
                 UpdateDriveControls();
@@ -125,12 +128,14 @@ public sealed partial class MainWindow
                 cancellationToken.ThrowIfCancellationRequested();
                 await RunCommandAsync(() => Task.Run(() =>
                 {
-                    _player.Open(cached.Path);
+                    string path = cached.Path;
+                    _player.Open(path);
                     _playingCacheFile?.Dispose();
                     _playingCacheFile = cached;
                     cached = null;
                     _playingDriveName = track.Name;
-                    _openedLyricsTrack = LyricsTrack.ForDriveFile(track.AccountId, track.FileId);
+                    _openedLyricsTrack = LyricsTrack.ForDriveFile(lyricsKey, path, track.Name, track.Revision, prefetch);
+                    prefetch = null;
                     _player.TogglePlayback();
                 }, cancellationToken), propagateError: true);
                 if (!_closing)
@@ -141,6 +146,7 @@ public sealed partial class MainWindow
             finally
             {
                 cached?.Dispose();
+                prefetch?.Dispose();
             }
         });
     }

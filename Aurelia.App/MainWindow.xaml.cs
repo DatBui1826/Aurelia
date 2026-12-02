@@ -211,6 +211,8 @@ public sealed partial class MainWindow : Window
     {
         _closing = true;
         _driveCancellation?.Cancel();
+        _lyricsLookupCancellation?.Cancel();
+        _openedLyricsTrack?.Prefetch?.Dispose();
         _displayTimer.Stop();
         _seekTimer.Stop();
         if (!_busy)

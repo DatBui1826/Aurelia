@@ -17,16 +17,32 @@ public sealed partial class MainWindow
     private LrcLyrics? _lyrics;
     private bool _lyricsLoading;
     private bool _lyricsEditing;
+    private CancellationTokenSource? _lyricsLookupCancellation;
     private int _lyricsOffset;
     private int _activeLyricsLine = -1;
 
-    private sealed record LyricsTrack(string Key, string? Sidecar)
+    private sealed record LyricsTrack(string Key, string AudioPath, string Name, string? Sidecar,
+        string? DriveRevision = null, LyricsPrefetch? Prefetch = null)
     {
         public static LyricsTrack ForLocalFile(string path) => new("local:" + path.ToUpperInvariant(),
-            Path.ChangeExtension(path, ".lrc"));
+            path, Path.GetFileName(path), Path.ChangeExtension(path, ".lrc"));
 
-        public static LyricsTrack ForDriveFile(string accountId, string fileId) =>
-            new("drive:" + JsonSerializer.Serialize(new[] { accountId, fileId }), null);
+        public static LyricsTrack ForDriveFile(string key, string path, string name, string revision, LyricsPrefetch? prefetch) =>
+            new(key, path, name, null, revision, prefetch);
+
+        public static string DriveKey(string accountId, string fileId) =>
+            "drive:" + JsonSerializer.Serialize(new[] { accountId, fileId });
+
+        public string Revision()
+        {
+            if (DriveRevision is not null)
+            {
+                return DriveRevision;
+            }
+
+            var file = new FileInfo(AudioPath);
+            return FormattableString.Invariant($"{file.LastWriteTimeUtc.Ticks}:{file.Length}");
+        }
     }
 
     private void RefreshLyricsTrack(LyricsTrack? track)
@@ -36,21 +52,26 @@ public sealed partial class MainWindow
             return;
         }
 
+        _lyricsLookupCancellation?.Cancel();
+        _visibleLyricsTrack?.Prefetch?.Dispose();
         _visibleLyricsTrack = track;
         _lyricsLoading = track is not null;
         LyricsPanel.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
         SetLyrics(null, 0, track is null ? "" : "Đang tìm lời bài hát…");
-        if (track is not null)
+        if (track is not null && _player.Track is { } playingTrack)
         {
-            _ = LoadLyricsAsync(track);
+            var cancellation = new CancellationTokenSource();
+            _lyricsLookupCancellation = cancellation;
+            _ = LoadLyricsAsync(track, playingTrack.Duration, cancellation);
         }
     }
 
-    private async Task LoadLyricsAsync(LyricsTrack track)
+    private async Task LoadLyricsAsync(LyricsTrack track, TimeSpan duration, CancellationTokenSource cancellation)
     {
+        CancellationToken token = cancellation.Token;
         try
         {
-            var (lyrics, offset) = await Task.Run(() =>
+            var (lyrics, offset, revision, cached) = await Task.Run(() =>
             {
                 var saved = _lyricsStore.Read(track.Key);
                 string? text = saved.Text;
@@ -59,22 +80,90 @@ public sealed partial class MainWindow
                     text = ReadLrcFile(sidecar);
                 }
 
-                return (text is null ? null : ParseLrc(text), saved.Offset);
-            });
-            if (IsCurrentLyricsTrack(track))
+                if (text is not null)
+                {
+                    return (ParseLrc(text), saved.Offset, (string?)null, (OnlineLyrics?)null);
+                }
+
+                string revision = track.Revision();
+                return ((LrcLyrics?)null, saved.Offset, revision, _lyricsStore.ReadOnline(track.Key, revision));
+            }, token);
+            token.ThrowIfCancellationRequested();
+            if (!IsCurrentLyricsTrack(track))
             {
-                SetLyrics(lyrics, offset, lyrics is null ? "Chưa có lời. Bạn có thể chọn một file .lrc." : "");
+                return;
             }
+
+            _lyricsLoading = false;
+            if (lyrics is not null)
+            {
+                SetLyrics(lyrics, offset, "");
+                return;
+            }
+
+            if (cached is not null)
+            {
+                SetOnlineLyrics(cached, offset);
+                return;
+            }
+
+            SetLyrics(null, offset, "Đang tìm lời từ LRCLIB…");
+            OnlineLyrics? online = await FindOnlineLyricsAsync(track, duration, token);
+            token.ThrowIfCancellationRequested();
+            if (!IsCurrentLyricsTrack(track))
+            {
+                return;
+            }
+
+            if (online is null)
+            {
+                ShowLyricsStatus("Chưa tìm thấy lời khớp. Bạn có thể chọn một file .lrc.");
+                return;
+            }
+
+            var stored = await Task.Run(() =>
+            {
+                if (_lyricsStore.SaveOnline(track.Key, revision!, online))
+                {
+                    return (Manual: (LrcLyrics?)null, Offset: 0);
+                }
+
+                var manual = _lyricsStore.Read(track.Key);
+                return (Manual: manual.Text is null ? null : ParseLrc(manual.Text), manual.Offset);
+            }, token);
+            if (IsCurrentLyricsTrack(track) && !token.IsCancellationRequested)
+            {
+                if (stored.Manual is { } manual)
+                {
+                    SetLyrics(manual, stored.Offset, "");
+                }
+                else
+                {
+                    SetOnlineLyrics(online, _lyricsOffset);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
         }
         catch (Exception exception)
         {
-            if (IsCurrentLyricsTrack(track))
+            if (IsCurrentLyricsTrack(track) && !token.IsCancellationRequested)
             {
-                SetLyrics(null, 0, LyricsError(exception));
+                ShowLyricsStatus(exception is HttpRequestException or OperationCanceledException or JsonException
+                    ? "Chưa kết nối được với LRCLIB. Bạn vẫn có thể chọn file .lrc hoặc thử mở lại bài."
+                    : LyricsError(exception));
             }
         }
         finally
         {
+            track.Prefetch?.Dispose();
+            if (ReferenceEquals(_lyricsLookupCancellation, cancellation))
+            {
+                _lyricsLookupCancellation = null;
+            }
+
+            cancellation.Dispose();
             if (IsCurrentLyricsTrack(track))
             {
                 _lyricsLoading = false;
@@ -116,6 +205,8 @@ public sealed partial class MainWindow
             await Task.Run(() => _lyricsStore.SaveText(track.Key, text));
             if (IsCurrentLyricsTrack(track))
             {
+                _lyricsLookupCancellation?.Cancel();
+                track.Prefetch?.Dispose();
                 SetLyrics(lyrics, _lyricsOffset, "");
             }
         }
@@ -168,7 +259,6 @@ public sealed partial class MainWindow
             {
                 _lyricsOffset = offset;
                 UpdateLyricsOffsetLabel();
-                ShowLyricsStatus("");
                 UpdatePosition();
             }
         }
@@ -189,7 +279,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private void SetLyrics(LrcLyrics? lyrics, int offset, string status)
+    private void SetLyrics(LrcLyrics? lyrics, int offset, string status, string? plain = null)
     {
         _lyrics = lyrics;
         _lyricsOffset = offset;
@@ -198,10 +288,29 @@ public sealed partial class MainWindow
         LyricsLines.SelectedIndex = -1;
         LyricsLines.Visibility = lyrics is null ? Visibility.Collapsed : Visibility.Visible;
         LyricsTiming.Visibility = LyricsLines.Visibility;
+        PlainLyrics.Text = plain ?? "";
+        PlainLyricsPanel.Visibility = string.IsNullOrWhiteSpace(plain) ? Visibility.Collapsed : Visibility.Visible;
+        LyricsAutoScroll.IsEnabled = lyrics is not null;
         ShowLyricsStatus(status);
         UpdateLyricsOffsetLabel();
         UpdateLyricsControls();
         UpdatePosition();
+    }
+
+    private void SetOnlineLyrics(OnlineLyrics online, int offset)
+    {
+        if (online.Instrumental)
+        {
+            SetLyrics(null, offset, "Bản nhạc không lời · LRCLIB");
+        }
+        else if (online.Synced is not null && LrclibClient.HasTimedWords(online.Synced))
+        {
+            SetLyrics(LrcLyrics.Parse(online.Synced), offset, "Lời đồng bộ · LRCLIB");
+        }
+        else
+        {
+            SetLyrics(null, offset, "Lời thường · LRCLIB", online.Plain);
+        }
     }
 
     private void UpdateLyricsPosition(TimeSpan position)

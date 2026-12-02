@@ -48,6 +48,10 @@ Aurelia lưu kết nối Drive bằng mã hóa theo tài khoản Windows. Nếu 
 - Với bài trên máy hoặc Drive, hãy phát bài rồi chọn **Chọn file lời (.lrc)** trong mục **Lời bài hát**. Bản lời chọn thủ công được lưu theo bài trên máy.
 - Aurelia tô sáng dòng đang phát. Bấm một dòng để tua đến đó hoặc bỏ chọn **Tự cuộn lời** để đọc các dòng khác. Dùng **Sớm 100 ms**, **Trễ 100 ms** hoặc **Đặt lại** để chỉnh độ lệch theo bài. Mức chỉnh được lưu và cộng với `[offset:...]` của file.
 
+Khi không có file lời, Aurelia tự tìm trên [LRCLIB](https://lrclib.net/docs). Với bài Drive có tên dạng `Tên bài - Nghệ sĩ.flac`, ứng dụng có thể bắt đầu tìm trong lúc tải nhạc. Aurelia kiểm tra lại bằng thông tin đọc từ file và thời lượng thật trước khi dùng lời. Lời đã khớp được lưu trên máy theo phiên bản file. Lời đồng bộ được ưu tiên, còn lời thường được hiển thị nếu có. Lỗi mạng hoặc kết quả không rõ ràng không làm gián đoạn phát nhạc. Bạn vẫn có thể chọn `.lrc` để thay bản lời tự động.
+
+LRCLIB nhận tên bài, nghệ sĩ và album nếu có để tìm lời. Thời lượng được đối chiếu trên máy. File nhạc và thông tin đăng nhập Drive không được gửi tới LRCLIB.
+
 Ví dụ file lời UTF-8 để thử với một đoạn nhạc ngắn:
 
 ```text

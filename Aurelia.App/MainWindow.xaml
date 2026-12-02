@@ -61,6 +61,10 @@
                         Checked="LyricsAutoScrollChecked" />
                 </StackPanel>
                 <TextBlock x:Name="LyricsStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <ScrollViewer x:Name="PlainLyricsPanel" MaxHeight="240" VerticalScrollBarVisibility="Auto"
+                    Visibility="Collapsed" AutomationProperties.Name="Lời bài hát không đồng bộ">
+                    <TextBlock x:Name="PlainLyrics" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                </ScrollViewer>
                 <ListView x:Name="LyricsLines" MaxHeight="240" Visibility="Collapsed"
                     IsItemClickEnabled="True" ItemClick="LyricsLineClicked"
                     AutomationProperties.Name="Lời đồng bộ. Chọn một dòng để tua.">
