@@ -21,10 +21,15 @@ dotnet run --project .\Aurelia.App\Aurelia.App.csproj -p:Platform=x64
 
 FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Foundation. Với WASAPI Shared, định dạng luồng có thể khác thông số nguồn, và Windows có thể chuyển đổi thêm theo cấu hình thiết bị. Giá trị vị trí dùng số byte đã render do WASAPI cung cấp, cộng vị trí bắt đầu sau lần tua gần nhất.
 
-## Kết quả kiểm tra hiện tại
+## Kết quả kiểm tra beta x64
 
-- Build x64 bằng .NET SDK 10.0.404 trên Windows 10 build 19045 và mở được cửa sổ Aurelia.
-- 3 test tự động đạt. Kiểm tra riêng qua bộ phát WASAPI xác nhận phát, tạm dừng, tiếp tục và tua với FLAC stereo 16/44,1 và 24/96. Một đoạn PCM giải mã của mỗi file khớp mẫu WAV gốc. Kết quả này kiểm tra dữ liệu từ bộ giải mã trước WASAPI.
+- Build Release x64 bằng .NET SDK 10.0.404 trên Windows 10 22H2 build 19045 không có lỗi hay cảnh báo. 15 test tự động đạt.
+- Phát, tạm dừng, tiếp tục và tua qua WASAPI Shared với FLAC local stereo 16 bit / 44,1 kHz, FLAC local 24 bit / 96 kHz và WAV PCM 24 bit / 96 kHz. Với FLAC 24/96, PCM giải mã và luồng WASAPI đều báo 24 bit / 96 kHz. Bộ trộn của thiết bị thử báo float 32 bit / 48 kHz.
+- Tải một FLAC thật 24 bit / 48 kHz từ Drive vào bộ nhớ đệm thử trống và quan sát tiến độ. Cùng bài phát và tua được từ bản sao local. Định dạng âm thanh và 4.092 byte PCM đầu sau giải mã khớp giữa hai đường phát.
+- Giao diện tô sáng lời theo thời gian, bấm dòng ở mốc 0:04 tua đúng vị trí. Sau khi khởi động lại, thư viện Drive xuất hiện và độ lệch lời 100 ms của mẫu local được giữ. Một bài Drive đã cấp quyền phát và hiển thị lời đồng bộ LRCLIB.
+- Kiểm thử mô phỏng xác nhận phát từ cache sau khi mở lại trong điều kiện mất mạng, giữ file đang mở khi dọn cache, tải lại khi luồng gián đoạn, xử lý giới hạn yêu cầu và chặn file đã mất quyền. Các ca này dùng bộ nhớ đệm thử riêng.
+
+Trong phép đo tạm dừng trên thiết bị thử, vị trí render còn tiến khoảng 0,20–0,21 giây sau lệnh rồi giữ nguyên. Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm tra trên Windows 11 x64 sạch còn cần chạy với cùng một FLAC 24/96 ở cả local và Drive. Các file Drive đã cấp quyền ở đợt thử này có sample rate tối đa 48 kHz. Chưa thử USB DAC.
 
 [Hướng dẫn WinUI 3](https://learn.microsoft.com/en-us/windows/apps/get-started/start-here?pivots=winui3-unpackaged-csharp&tabs=csharp%2Ccsharp-unpackaged) · [NAudio WasapiPlayer](https://github.com/naudio/NAudio/blob/main/Docs/WasapiPlayer.md)
 
