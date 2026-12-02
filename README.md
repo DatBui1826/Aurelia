@@ -29,6 +29,7 @@ FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Founda
 - Giao diện tô sáng lời theo thời gian, bấm dòng ở mốc 0:04 tua đúng vị trí. Sau khi khởi động lại, thư viện Drive xuất hiện và độ lệch lời 100 ms của mẫu local được giữ. Một bài Drive đã cấp quyền phát và hiển thị lời đồng bộ LRCLIB.
 - Đã hủy thao tác trong Aurelia hai lần khi đang chờ Google Picker. Nút thêm bài dùng lại được ngay, thư viện vẫn giữ đủ 5 bài thử. Khi chuyển từ một bài Drive có lời LRCLIB sang bài chưa tìm thấy lời khớp, Aurelia bỏ lời bài cũ và bài mới tiếp tục phát.
 - Kiểm thử mô phỏng xác nhận phát từ cache sau khi mở lại trong điều kiện mất mạng, giữ file đang mở khi dọn cache, tải lại khi luồng gián đoạn, xử lý giới hạn yêu cầu và chặn file đã mất quyền. Các ca này dùng bộ nhớ đệm thử riêng.
+- Trên giao diện thử với Drive mô phỏng, cùng một FLAC 24/96 phát từ máy và từ thư viện với thông số âm thanh giống nhau. Đổi sang bài khác khi tải dở hủy lượt tải và dọn file `.part`. Sau khi tải lại, SHA-256 của bản lưu khớp file local. Mở phiên mới trong điều kiện mất kết nối mô phỏng vẫn phát được bản 24/96 và hiển thị lời đã lưu.
 
 Trong phép đo tạm dừng trên thiết bị thử, vị trí render còn tiến khoảng 0,20–0,21 giây sau lệnh rồi giữ nguyên. Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm tra trên Windows 11 x64 sạch còn cần chạy với cùng một FLAC 24/96 ở cả local và Drive. Các file Drive đã cấp quyền ở đợt thử này có sample rate tối đa 48 kHz. Chưa thử USB DAC.
 
