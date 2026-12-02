@@ -31,9 +31,19 @@ Script tạo `Aurelia.App/bin/beta/Aurelia-Beta-Windows-x64.zip` và in mã SHA-
 
 FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Foundation. Với WASAPI Shared, định dạng luồng có thể khác thông số nguồn, và Windows có thể chuyển đổi thêm theo cấu hình thiết bị. Giá trị vị trí dùng số byte đã render do WASAPI cung cấp, cộng vị trí bắt đầu sau lần tua gần nhất.
 
+Để chạy ca tự động trên thiết bị âm thanh mặc định, dùng mẫu FLAC stereo 24 bit / 96 kHz dài ít nhất 5 giây. Chạy PowerShell trên máy Windows có thiết bị phát và .NET 10 SDK.
+
+```powershell
+$env:AURELIA_SMOKE_FLAC = 'C:\duong-dan\Aurelia-beta-24-96.flac'
+dotnet test .\Aurelia.Tests\Aurelia.Tests.csproj -p:Platform=x64 --filter FullyQualifiedName~LocalPlaybackTests
+```
+
+Ca này kiểm tra đồng hồ phát khi tạm dừng, tua khi đang phát hoặc tạm dừng, tiếp tục và phát lại sau khi hết bài. Bộ test mặc định bỏ qua ca phần cứng nếu chưa đặt đường dẫn mẫu.
+
 ## Kết quả kiểm tra beta x64
 
-- Build Release x64 bằng .NET SDK 10.0.404 trên Windows 10 22H2 build 19045 không có lỗi hay cảnh báo. 24 test tự động đạt, gồm kiểm tra cache, phản hồi hủy Picker, lưu lời thường và ưu tiên lời chọn tay khi kết quả LRCLIB đến muộn.
+- Build Release x64 bằng .NET SDK 10.0.404 trên Windows 10 22H2 build 19045. 24 ca tự động mặc định và ca WASAPI trên thiết bị thật đều đạt khi bật mẫu 24/96.
+- Bản ZIP giải nén được, khởi chạy bằng runtime đi kèm và phát được mẫu FLAC 24/96 với lời `.lrc` trên Windows 10.
 - Phát, tạm dừng, tiếp tục và tua qua WASAPI Shared với FLAC local stereo 16 bit / 44,1 kHz, FLAC local 24 bit / 96 kHz và WAV PCM 24 bit / 96 kHz. Với FLAC 24/96, PCM giải mã và luồng WASAPI đều báo 24 bit / 96 kHz. Bộ trộn của thiết bị thử báo float 32 bit / 48 kHz.
 - Tải một FLAC thật 24 bit / 48 kHz từ Drive vào bộ nhớ đệm thử trống và quan sát tiến độ. Cùng bài phát và tua được từ bản sao local. Định dạng âm thanh và 4.092 byte PCM đầu sau giải mã khớp giữa hai đường phát.
 - Với cùng mẫu FLAC tổng hợp 24 bit / 96 kHz, bản tải qua Google Drive thật khớp từng byte với bản local. Cả hai phát, tạm dừng, tua và tiếp tục thành công qua WASAPI Shared. Thông số âm thanh và 4.092 byte PCM đầu sau giải mã khớp nhau. Kiểm tra metadata và tải mẫu 340.569 byte vào cache trống mất 1,80 giây trong lượt thử.
