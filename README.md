@@ -23,7 +23,7 @@ FLAC lấy thông số nguồn từ `STREAMINFO` và giải mã qua Media Founda
 
 ## Kết quả kiểm tra beta x64
 
-- Build Release x64 bằng .NET SDK 10.0.404 trên Windows 10 22H2 build 19045 không có lỗi hay cảnh báo. 15 test tự động đạt.
+- Build Release x64 bằng .NET SDK 10.0.404 trên Windows 10 22H2 build 19045 không có lỗi hay cảnh báo. 19 test tự động đạt, gồm mở lại cache, tự dọn theo lần sử dụng gần nhất, giữ bài đang mở và hủy tải.
 - Phát, tạm dừng, tiếp tục và tua qua WASAPI Shared với FLAC local stereo 16 bit / 44,1 kHz, FLAC local 24 bit / 96 kHz và WAV PCM 24 bit / 96 kHz. Với FLAC 24/96, PCM giải mã và luồng WASAPI đều báo 24 bit / 96 kHz. Bộ trộn của thiết bị thử báo float 32 bit / 48 kHz.
 - Tải một FLAC thật 24 bit / 48 kHz từ Drive vào bộ nhớ đệm thử trống và quan sát tiến độ. Cùng bài phát và tua được từ bản sao local. Định dạng âm thanh và 4.092 byte PCM đầu sau giải mã khớp giữa hai đường phát.
 - Giao diện tô sáng lời theo thời gian, bấm dòng ở mốc 0:04 tua đúng vị trí. Sau khi khởi động lại, thư viện Drive xuất hiện và độ lệch lời 100 ms của mẫu local được giữ. Một bài Drive đã cấp quyền phát và hiển thị lời đồng bộ LRCLIB.
@@ -41,7 +41,7 @@ Trong phép đo tạm dừng trên thiết bị thử, vị trí render còn ti�
 4. Bấm **Thêm từ Google Drive**, đăng nhập và chọn một hoặc nhiều file `.flac` trong trình duyệt. Các bài đã chọn sẽ hiện trong **Thư viện Google Drive** và còn ở đó sau khi mở lại Aurelia.
 5. Chọn một bài rồi bấm **Phát bài đã chọn**. Aurelia kiểm tra quyền và phiên bản file trên Drive, tải bài vào bộ nhớ đệm khi cần, rồi phát. Bấm **Hủy** hoặc chọn bài khác nếu muốn dừng lần tải đang chạy.
 
-Thư viện và bộ nhớ đệm nằm trong `%LOCALAPPDATA%\Aurelia`. Bộ nhớ đệm giới hạn 1 GiB và tự dọn những bài ít dùng khi cần thêm chỗ. Bấm **Bộ nhớ đệm** để xem dung lượng hoặc dọn các bản đã tải. Aurelia giữ lại bài đang mở và danh sách bài trong thư viện.
+Thư viện và các bài đã tải nằm trong `%LOCALAPPDATA%\Aurelia` và được giữ sau khi đóng ứng dụng. Khi phát lại, Aurelia dùng bản đã tải nếu phiên bản file vẫn trùng với bản trên Drive. Bộ nhớ đệm giới hạn 1 GiB và ưu tiên dọn những bài lâu nhất chưa phát khi cần thêm chỗ. Bấm **Bộ nhớ đệm** để xem dung lượng hoặc dọn các bản đã tải. Aurelia giữ lại bài đang mở và danh sách bài trong thư viện.
 
 Khi có mạng, Aurelia kiểm tra lại quyền truy cập và phiên bản file trước khi phát. Nếu không kết nối được với Google, bạn có thể nghe bản đã tải của tài khoản Drive đang kết nối và xem lời đã lưu trên máy. Nếu Google báo file đã xóa hoặc mất quyền, cần cấp lại quyền hoặc chọn lại file để nghe từ Drive hay từ bộ nhớ đệm.
 
