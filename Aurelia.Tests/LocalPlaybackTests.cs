@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Aurelia.Audio;
+using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
 using Xunit;
 
 namespace Aurelia.Tests;
@@ -7,6 +10,75 @@ namespace Aurelia.Tests;
 public sealed class LocalPlaybackTests
 {
     internal const string FixtureVariable = "AURELIA_SMOKE_FLAC";
+
+    [DefaultAudioDeviceFact]
+    public async Task SuspendingTheOutputKeepsTheTrackAndWaitsForPlay()
+    {
+        using var devices = new MMDeviceEnumerator();
+        using var actual = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+        using var player = new LocalPlayer();
+        player.Open(Environment.GetEnvironmentVariable(FixtureVariable)!);
+        var track = Assert.IsType<TrackDetails>(player.Track);
+        player.TogglePlayback();
+
+        var position = await WaitForPositionAsync(player, TimeSpan.FromMilliseconds(120));
+        Assert.False(player.IsOutputDifferentFrom(actual.ID));
+        Assert.True(player.GetSnapshot().IsPlaying);
+
+        Assert.True(player.IsOutputDifferentFrom(null));
+        player.SuspendOutput();
+        var paused = player.GetSnapshot();
+        Assert.True(player.IsOutputSuspended);
+        Assert.False(player.HasPlaybackSession);
+        Assert.False(paused.IsPlaying);
+        Assert.InRange(paused.Position, position, position + TimeSpan.FromMilliseconds(500));
+        Assert.Same(track, player.Track);
+        await Task.Delay(150);
+        Assert.Equal(paused.Position, player.GetSnapshot().Position);
+
+        var target = TimeSpan.FromSeconds(2);
+        player.Seek(target);
+        player.SetEqualizer(new ParametricEqualizer(-6, [new EqBand(1000, 6, 1)]));
+        Assert.True(player.IsOutputSuspended);
+        Assert.False(player.HasPlaybackSession);
+        Assert.Equal(target, player.GetSnapshot().Position);
+
+        player.SetPlaying(false);
+        Assert.True(player.IsOutputSuspended);
+        Assert.False(player.HasPlaybackSession);
+        player.SetPlaying(true);
+        await WaitForPositionAsync(player, target + TimeSpan.FromMilliseconds(100));
+        Assert.False(player.IsOutputSuspended);
+        Assert.False(player.IsOutputDifferentFrom(actual.ID));
+        Assert.True(player.Track!.IsEqualized);
+        Assert.Equal(track.FileName, player.Track.FileName);
+    }
+
+    [Theory]
+    [InlineData(AudioClientErrorCode.DeviceInvalidated, true)]
+    [InlineData(AudioClientErrorCode.ResourcesInvalidated, true)]
+    [InlineData(unchecked((int)0x80070490), false)]
+    [InlineData(AudioClientErrorCode.UnsupportedFormat, false)]
+    public void OnlyOutputLossErrorsTriggerOutputRecovery(int code, bool recover)
+        => Assert.Equal(recover, LocalPlayer.IsOutputLost(new COMException("WASAPI error", code)));
+
+    private static async Task<TimeSpan> WaitForPositionAsync(LocalPlayer player, TimeSpan minimum)
+    {
+        var timeout = Stopwatch.StartNew();
+        while (timeout.Elapsed < TimeSpan.FromSeconds(4))
+        {
+            var state = player.GetSnapshot();
+            Assert.Null(state.Error);
+            if (state.IsPlaying && state.Position >= minimum)
+            {
+                return state.Position;
+            }
+
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException($"Expected playing at {minimum} or later. Last state: {player.GetSnapshot()}");
+    }
 
     [DefaultAudioDeviceFact]
     public async Task RenderedClockSupportsResumeSeekAndReplayOnTheDefaultDevice()

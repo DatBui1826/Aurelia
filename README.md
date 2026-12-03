@@ -54,7 +54,9 @@ Khi PEQ tác động, Aurelia xử lý PCM dạng số thực trước WASAPI Sh
 
 ## Kiểm tra đầu ra âm thanh
 
-Bấm **Kiểm tra đầu ra** để xem thiết bị mặc định của Windows, định dạng bộ trộn Shared và các định dạng Exclusive mà driver báo có thể nhận. Kết quả phản ánh khả năng định dạng tại thời điểm dò. Mở luồng Exclusive còn phụ thuộc quyền truy cập và thiết bị có đang bận hay không. Khi mở một bài, dòng **Thiết bị phát** cho biết đầu ra thực tế của luồng Aurelia. Khi đổi thiết bị mặc định, mở lại bài để tạo luồng mới. [Định dạng thiết bị WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/device-formats)
+Bấm **Kiểm tra đầu ra** để xem thiết bị mặc định của Windows, định dạng bộ trộn Shared và các định dạng Exclusive mà driver báo có thể nhận. Kết quả phản ánh khả năng định dạng tại thời điểm dò. Mở luồng Exclusive còn phụ thuộc quyền truy cập và thiết bị có đang bận hay không. Khi mở một bài, dòng **Thiết bị phát** cho biết đầu ra thực tế của luồng Aurelia. [Định dạng thiết bị WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/device-formats)
+
+Khi Windows đổi đầu ra mặc định hoặc luồng mất kết nối, Aurelia tạm dừng và giữ bài cùng vị trí nghe. Bấm **Phát** để tiếp tục trên đầu ra hiện được chọn trong Windows. Nếu Windows chưa có đầu ra, kết nối hoặc chọn một thiết bị rồi bấm **Phát** lại. Bạn vẫn có thể tua và chỉnh EQ trong lúc chờ. [Khôi phục đầu ra WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/recovering-from-an-invalid-device-error)
 
 Với tai nghe dùng jack analog cắm vào DAC USB, tên đầu ra là tên DAC mà Windows nhận diện. Chọn preset theo tên tai nghe trong **EQ tham số**.
 

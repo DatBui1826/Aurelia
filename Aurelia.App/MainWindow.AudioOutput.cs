@@ -1,12 +1,66 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Aurelia.Audio;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using NAudio.CoreAudioApi;
 
 namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
+    private MMDeviceEnumerator? _outputDevices;
+    private DefaultDeviceChangedEventArgs? _pendingOutputChange;
+
+    private void StartWatchingAudioOutput()
+    {
+        MMDeviceEnumerator? devices = null;
+        try
+        {
+            devices = new MMDeviceEnumerator();
+            var notifications = devices.CreateNotificationClient(useSynchronizationContext: false);
+            notifications.DefaultDeviceChanged += (_, change) =>
+            {
+                // This callback runs under a Windows audio lock. The display timer handles the change.
+                if (change.Flow == DataFlow.Render && change.Role == Role.Console)
+                {
+                    Interlocked.Exchange(ref _pendingOutputChange, change);
+                }
+            };
+            _outputDevices = devices;
+        }
+        catch (COMException exception)
+        {
+            devices?.Dispose();
+            Debug.WriteLine(exception);
+        }
+    }
+
+    private async Task UpdatePlaybackDisplayAsync()
+    {
+        if (_busy || _closing)
+        {
+            return;
+        }
+
+        if (TakeOutputChange())
+        {
+            await SuspendPlaybackForOutputChangeAsync();
+            return;
+        }
+
+        UpdatePosition();
+    }
+
+    private bool TakeOutputChange() => Interlocked.Exchange(ref _pendingOutputChange, null) is { } change &&
+        _player.IsOutputDifferentFrom(change.DeviceId);
+
+    private Task SuspendPlaybackForOutputChangeAsync()
+    {
+        TimeSpan? pendingSeek = _seekTimer.IsRunning ? TimeSpan.FromSeconds(Timeline.Value) : null;
+        return RunCommandAsync(() => Task.Run(() => _player.SuspendOutput(pendingSeek)));
+    }
+
     private async void PreferExclusiveClicked(object sender, RoutedEventArgs args)
     {
         bool requested = ExclusiveCheck.IsChecked == true;

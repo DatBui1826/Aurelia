@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wave;
 
 namespace Aurelia.Audio;
@@ -24,6 +25,7 @@ public sealed class LocalPlayer : IDisposable
 {
     // NAudio lets queued samples finish playing on pause.
     private const int BufferMilliseconds = 50;
+    private const int EndpointNotFound = unchecked((int)0x80070490);
 
     private WaveStream? _reader;
     private PlaybackSession? _session;
@@ -33,7 +35,25 @@ public sealed class LocalPlayer : IDisposable
     public TrackDetails? Track { get; private set; }
     public bool EqualizerEnabled => _equalizer is not null;
     public bool HasPlaybackSession => _session is not null;
+    public bool IsOutputSuspended { get; private set; }
     public bool PreferExclusive { get; private set; }
+
+    public bool IsOutputDifferentFrom(string? deviceId) => _session is { } session &&
+        !string.Equals(session.Player.DeviceId, deviceId, StringComparison.Ordinal);
+
+    public static bool IsOutputLost(Exception? error) => error is COMException
+    {
+        HResult: AudioClientErrorCode.DeviceInvalidated or AudioClientErrorCode.ResourcesInvalidated or
+            AudioClientErrorCode.ServiceNotRunning
+    };
+
+    public void SuspendOutput(TimeSpan? position = null)
+    {
+        if (Track is { } track && _session is not null)
+        {
+            SuspendOutputAt(ClampPosition(position ?? ReadPositionForRestart(), track.Duration));
+        }
+    }
 
     public void Open(string path)
     {
@@ -94,45 +114,33 @@ public sealed class LocalPlayer : IDisposable
         }
     }
 
-    public void TogglePlayback()
+    public void TogglePlayback() => SetPlaying(_session?.Player.PlaybackState != PlaybackState.Playing);
+
+    public void SetPlaying(bool playing)
     {
-        if (Track is null)
+        if (Track is not { } track || _reader is not { } reader)
         {
             return;
         }
 
-        if (_session is null)
+        if (!playing)
         {
-            Seek(_startPosition >= Track.Duration ? TimeSpan.Zero : _startPosition);
-        }
-
-        if (_session is null)
-        {
-            return;
-        }
-
-        if (_session.Player.PlaybackState == PlaybackState.Playing)
-        {
-            _session.Player.Pause();
+            _session?.Player.Pause();
             return;
         }
 
         PlaybackSnapshot snapshot = GetSnapshot();
-        if (_session.Ended || snapshot.Position >= Track.Duration)
+        bool atEnd = _session?.Ended == true || snapshot.Position >= track.Duration;
+        if (_session is null || atEnd || IsOutputLost(snapshot.Error))
         {
-            Seek(_session.Error is null ? TimeSpan.Zero : snapshot.Position);
+            TimeSpan target = atEnd && snapshot.Error is null ? TimeSpan.Zero : snapshot.Position;
+            RestartSession(reader, track, _equalizer, PreferExclusive, target, allowOutputChange: true);
         }
 
         _session?.Player.Play();
     }
 
-    public void Seek(TimeSpan position)
-    {
-        if (Track is { } track && _reader is { } reader)
-        {
-            RestartSession(reader, track, _equalizer, PreferExclusive, position);
-        }
-    }
+    public void Seek(TimeSpan position) => UpdateOutput(_equalizer, PreferExclusive, position);
 
     public void SetEqualizer(ParametricEqualizer? equalizer, TimeSpan? position = null)
     {
@@ -141,11 +149,7 @@ public sealed class LocalPlayer : IDisposable
             return;
         }
 
-        if (Track is { } track && _reader is { } reader)
-        {
-            RestartSession(reader, track, equalizer, PreferExclusive, position);
-        }
-
+        UpdateOutput(equalizer, PreferExclusive, position);
         _equalizer = equalizer;
     }
 
@@ -156,11 +160,7 @@ public sealed class LocalPlayer : IDisposable
             return;
         }
 
-        if (Track is { } track && _reader is { } reader)
-        {
-            RestartSession(reader, track, _equalizer, enabled, position);
-        }
-
+        UpdateOutput(_equalizer, enabled, position);
         PreferExclusive = enabled;
     }
 
@@ -171,8 +171,24 @@ public sealed class LocalPlayer : IDisposable
         ReleaseOutputAt(target);
     }
 
+    private void UpdateOutput(ParametricEqualizer? equalizer, bool preferExclusive, TimeSpan? position)
+    {
+        if (Track is not { } track || _reader is not { } reader)
+        {
+            return;
+        }
+
+        if (IsOutputSuspended)
+        {
+            _startPosition = ClampPosition(position ?? _startPosition, track.Duration);
+            return;
+        }
+
+        RestartSession(reader, track, equalizer, preferExclusive, position);
+    }
+
     private void RestartSession(WaveStream reader, TrackDetails track, ParametricEqualizer? equalizer,
-        bool preferExclusive, TimeSpan? position)
+        bool preferExclusive, TimeSpan? position, bool allowOutputChange = false)
     {
         OutputCheckpoint? previous = null;
         PlaybackSession? replacement = null;
@@ -191,6 +207,16 @@ public sealed class LocalPlayer : IDisposable
             {
                 previous = current;
             }
+            // Windows can change the default while a seek or EQ command is already in progress.
+            bool changed = current.DeviceId is not null &&
+                !string.Equals(current.DeviceId, replacement.Player.DeviceId, StringComparison.Ordinal);
+            if (!allowOutputChange && (changed || current.OutputLost))
+            {
+                SuspendOutputAt(target);
+                replacement.Dispose();
+                return;
+            }
+
             ReleaseOutputAt(target);
             reader.CurrentTime = target;
             _startPosition = target == track.Duration ? target : reader.CurrentTime;
@@ -211,18 +237,33 @@ public sealed class LocalPlayer : IDisposable
 
             _session = replacement;
             Track = updatedTrack;
+            IsOutputSuspended = false;
         }
-        catch
+        catch (Exception exception)
         {
+            bool outputUnavailable = IsOutputLost(exception) ||
+                (replacement is null && exception is COMException { HResult: EndpointNotFound });
             try
             {
                 replacement?.Dispose();
             }
             finally
             {
-                TryRestoreOutput(previous);
+                if (outputUnavailable)
+                {
+                    TimeSpan target = position ?? previous?.Position ?? ReadPositionForRestart();
+                    SuspendOutputAt(ClampPosition(target, track.Duration));
+                }
+                else
+                {
+                    TryRestoreOutput(previous);
+                }
             }
-            throw;
+
+            if (allowOutputChange || !outputUnavailable)
+            {
+                throw;
+            }
         }
     }
 
@@ -232,13 +273,23 @@ public sealed class LocalPlayer : IDisposable
 
     private OutputCheckpoint ReadOutputCheckpoint()
     {
-        bool wasPlaying = _session?.Player.PlaybackState == PlaybackState.Playing;
-        return new OutputCheckpoint(ReadPositionForRestart(), wasPlaying);
+        var player = _session?.Player;
+        try
+        {
+            PlaybackSnapshot snapshot = GetSnapshot();
+            return new OutputCheckpoint(snapshot.Position, snapshot.IsPlaying, player?.DeviceId, IsOutputLost(snapshot.Error));
+        }
+        catch (COMException)
+        {
+            return new OutputCheckpoint(_session?.LastPosition ?? _startPosition,
+                player?.PlaybackState == PlaybackState.Playing, player?.DeviceId, OutputLost: false);
+        }
     }
 
     private void TryRestoreOutput(OutputCheckpoint? previous)
     {
-        if (previous is not { } checkpoint || _session is not null || _reader is not { } reader || Track is not { } track)
+        if (IsOutputSuspended || previous is not { } checkpoint || _session is not null ||
+            _reader is not { } reader || Track is not { } track)
         {
             return;
         }
@@ -247,7 +298,11 @@ public sealed class LocalPlayer : IDisposable
         try
         {
             RestartSession(reader, track, _equalizer, PreferExclusive, checkpoint.Position);
-            if (checkpoint.WasPlaying && checkpoint.Position < track.Duration)
+            if (checkpoint.OutputLost || IsOutputDifferentFrom(checkpoint.DeviceId))
+            {
+                SuspendOutputAt(checkpoint.Position);
+            }
+            else if (checkpoint.WasPlaying && checkpoint.Position < track.Duration)
             {
                 _session?.Player.Play();
             }
@@ -259,7 +314,7 @@ public sealed class LocalPlayer : IDisposable
         }
     }
 
-    private readonly record struct OutputCheckpoint(TimeSpan Position, bool WasPlaying);
+    private readonly record struct OutputCheckpoint(TimeSpan Position, bool WasPlaying, string? DeviceId, bool OutputLost);
 
     private TimeSpan ReadPositionForRestart()
     {
@@ -279,6 +334,12 @@ public sealed class LocalPlayer : IDisposable
         _session = null;
         _startPosition = position;
         previous?.Dispose();
+    }
+
+    private void SuspendOutputAt(TimeSpan position)
+    {
+        IsOutputSuspended = true;
+        ReleaseOutputAt(position);
     }
 
     public PlaybackSnapshot GetSnapshot()
@@ -302,9 +363,21 @@ public sealed class LocalPlayer : IDisposable
             return new PlaybackSnapshot(_session.LastPosition, false, null);
         }
 
-        long bytes = player.GetPosition();
+        long bytes;
+        try
+        {
+            bytes = player.GetPosition();
+        }
+        catch (COMException exception) when (IsOutputLost(exception))
+        {
+            return new PlaybackSnapshot(_session.LastPosition, false, exception);
+        }
         double seconds = (double)bytes / player.OutputWaveFormat.AverageBytesPerSecond;
-        _session.LastPosition = ClampPosition(_startPosition + TimeSpan.FromSeconds(seconds), Track.Duration);
+        TimeSpan measured = ClampPosition(_startPosition + TimeSpan.FromSeconds(seconds), Track.Duration);
+        if (measured > _session.LastPosition)
+        {
+            _session.LastPosition = measured;
+        }
         return new PlaybackSnapshot(_session.LastPosition, state == PlaybackState.Playing, null);
     }
 
@@ -324,6 +397,7 @@ public sealed class LocalPlayer : IDisposable
             _reader = null;
             Track = null;
             _startPosition = TimeSpan.Zero;
+            IsOutputSuspended = false;
         }
     }
 

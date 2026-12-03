@@ -11,4 +11,6 @@ Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM
 
 Để thử Exclusive, bật **Ưu tiên WASAPI Exclusive (thử nghiệm)** và mở mẫu `test-44100.flac` nếu gói có kèm. Ghi lại chế độ và định dạng luồng thực tế. Thử tua, tạm dừng rồi đổi sang mẫu `Aurelia-beta-24-96.flac`. Nếu Windows không cấp được luồng Exclusive, Aurelia hiển thị lý do và phát bằng Shared. Bỏ chọn tùy chọn để khôi phục Shared.
 
+Để thử đổi đầu ra, phát một bài rồi chọn đầu ra khác trong phần Âm thanh của Windows hoặc rút DAC đang dùng. Aurelia báo đầu ra đã đổi, tạm dừng và giữ vị trí. Bấm **Phát** rồi đối chiếu tên thiết bị và đồng hồ phát. Lặp lại khi đang tạm dừng hoặc đã bật PEQ. Nếu có thể tạm ngắt tất cả đầu ra, thử bấm **Phát** khi chưa có thiết bị rồi kết nối lại và phát tiếp.
+
 Để kiểm tra lời nhúng, mở một FLAC có tag `LYRICS` chứa mốc thời gian LRC và xem dòng **Lời đồng bộ · Nhúng trong FLAC**. Bấm một dòng để tua. Mở một FLAC có lời nhúng dạng văn bản để kiểm tra **Lời thường · Nhúng trong FLAC**. Quay lại bài đầu và chọn một file `.lrc` có nội dung khác để kiểm tra lời đã chọn được ưu tiên.

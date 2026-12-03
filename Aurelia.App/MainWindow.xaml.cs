@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Aurelia.Audio;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -8,6 +9,7 @@ namespace Aurelia.App;
 
 public sealed partial class MainWindow : Window
 {
+    private const string PauseText = "Tạm dừng";
     private readonly LocalPlayer _player = new();
     private readonly DispatcherQueueTimer _displayTimer;
     private readonly DispatcherQueueTimer _seekTimer;
@@ -23,13 +25,14 @@ public sealed partial class MainWindow : Window
 
         _displayTimer = DispatcherQueue.CreateTimer();
         _displayTimer.Interval = TimeSpan.FromMilliseconds(150);
-        _displayTimer.Tick += (_, _) => UpdatePosition();
+        _displayTimer.Tick += async (_, _) => await UpdatePlaybackDisplayAsync();
         _displayTimer.Start();
 
         _seekTimer = DispatcherQueue.CreateTimer();
         _seekTimer.Interval = TimeSpan.FromMilliseconds(200);
         _seekTimer.IsRepeating = false;
         _seekTimer.Tick += async (_, _) => await SeekAsync();
+        StartWatchingAudioOutput();
         Closed += OnClosed;
         _ = InitializeDriveAsync();
     }
@@ -60,19 +63,27 @@ public sealed partial class MainWindow : Window
 
     private async void PlayClicked(object sender, RoutedEventArgs args)
     {
-        if (_seekTimer.IsRunning)
+        if (_busy || _closing)
         {
-            _seekTimer.Stop();
-            TimeSpan target = TimeSpan.FromSeconds(Timeline.Value);
-            await RunCommandAsync(() => Task.Run(() =>
-            {
-                _player.Seek(target);
-                _player.TogglePlayback();
-            }));
             return;
         }
 
-        await RunCommandAsync(() => Task.Run(_player.TogglePlayback));
+        bool play = !Equals(PlayButton.Content, PauseText);
+        bool outputChanged = TakeOutputChange();
+        TimeSpan? target = _seekTimer.IsRunning ? TimeSpan.FromSeconds(Timeline.Value) : null;
+        await RunCommandAsync(() => Task.Run(() =>
+        {
+            if (outputChanged)
+            {
+                _player.SuspendOutput(target);
+            }
+            else if (target is { } position)
+            {
+                _player.Seek(position);
+            }
+
+            _player.SetPlaying(play);
+        }));
     }
 
     private void TimelineChanged(object sender, RangeBaseValueChangedEventArgs args)
@@ -142,6 +153,7 @@ public sealed partial class MainWindow : Window
         TrackTitle.Text = _playingDriveName ?? track?.FileName ?? "Chưa chọn bài hát";
         Duration.Text = FormatTime(track?.Duration ?? TimeSpan.Zero);
         FormatDetails.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
+        AudioOutputStatus.Visibility = _player.IsOutputSuspended ? Visibility.Visible : Visibility.Collapsed;
         if (track is not null)
         {
             bool hasSession = _player.HasPlaybackSession;
@@ -182,7 +194,13 @@ public sealed partial class MainWindow : Window
         try
         {
             PlaybackSnapshot snapshot = _player.GetSnapshot();
-            PlayButton.Content = snapshot.IsPlaying ? "Tạm dừng" : "Phát";
+            if (LocalPlayer.IsOutputLost(snapshot.Error))
+            {
+                _ = SuspendPlaybackForOutputChangeAsync();
+                return;
+            }
+
+            PlayButton.Content = snapshot.IsPlaying ? PauseText : "Phát";
             Elapsed.Text = FormatTime(snapshot.Position);
             _updatingTimeline = true;
             Timeline.Value = snapshot.Position.TotalSeconds;
@@ -223,9 +241,14 @@ public sealed partial class MainWindow : Window
 
     private void ShowError(Exception exception)
     {
-        ErrorNotice.Message = exception is InvalidDataException or EndOfStreamException
-            ? "File thiếu dữ liệu hoặc sai định dạng. Hãy thử một file FLAC hoặc WAV khác."
-            : $"Hãy kiểm tra file và thiết bị âm thanh rồi thử lại. ({exception.GetType().Name}, 0x{exception.HResult:X8})";
+        ErrorNotice.Message = exception switch
+        {
+            COMException when _player.IsOutputSuspended =>
+                $"Chưa mở được đầu ra âm thanh. Chọn thiết bị trong Windows rồi bấm Phát lại. (0x{exception.HResult:X8})",
+            InvalidDataException or EndOfStreamException =>
+                "File thiếu dữ liệu hoặc sai định dạng. Hãy thử một file FLAC hoặc WAV khác.",
+            _ => $"Hãy kiểm tra file và thiết bị âm thanh rồi thử lại. ({exception.GetType().Name}, 0x{exception.HResult:X8})"
+        };
         ErrorNotice.IsOpen = true;
         _eqDialog?.ReportPlaybackError(ErrorNotice.Message);
     }
@@ -238,6 +261,7 @@ public sealed partial class MainWindow : Window
         _openedLyricsTrack?.Prefetch?.Dispose();
         _displayTimer.Stop();
         _seekTimer.Stop();
+        _outputDevices?.Dispose();
         if (!_busy)
         {
             await Task.Run(DisposePlayer);

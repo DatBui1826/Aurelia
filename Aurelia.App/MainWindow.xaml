@@ -46,6 +46,9 @@
                     <TextBlock x:Name="TrackTitle" Text="Chưa chọn bài hát"
                         Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
                     <TextBlock x:Name="FormatDetails" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <TextBlock x:Name="AudioOutputStatus" TextWrapping="Wrap" Visibility="Collapsed"
+                        AutomationProperties.LiveSetting="Polite"
+                        Text="Đầu ra đã đổi hoặc mất kết nối. Bấm Phát để nghe tiếp trên đầu ra mặc định của Windows." />
                     <Slider x:Name="Timeline" Header="Vị trí phát" IsEnabled="False"
                         SmallChange="1" LargeChange="5" StepFrequency="1"
                         AutomationProperties.Name="Vị trí phát, tính bằng giây"
