@@ -9,6 +9,8 @@ internal sealed partial class DriveCache
     public DriveTrack? GetPinnedTrack(DriveTrack track) =>
         ReadPin(PinPath(track)) is { } saved && HasCachedCopy(saved, TrackPath(saved)) ? saved : null;
 
+    public IReadOnlySet<DriveTrackId> ListPinnedTrackIds() => PinnedCopies().Select(track => track.Id).ToHashSet();
+
     public CachedTrack? TryPinExisting(DriveTrack track, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(directory))
@@ -66,24 +68,21 @@ internal sealed partial class DriveCache
         }
     }
 
-    private HashSet<string> PinnedFiles()
+    private HashSet<string> PinnedFiles() => PinnedCopies().Select(track => Path.GetFileName(TrackPath(track)))
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private IEnumerable<DriveTrack> PinnedCopies()
     {
-        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (Directory.Exists(directory))
         {
             foreach (var path in Directory.EnumerateFiles(directory, "*.pin"))
             {
-                if (ReadPin(path) is { } track)
+                if (ReadPin(path) is { } track && HasCachedCopy(track, TrackPath(track)))
                 {
-                    string copy = TrackPath(track);
-                    if (HasCachedCopy(track, copy))
-                    {
-                        files.Add(Path.GetFileName(copy));
-                    }
+                    yield return track;
                 }
             }
         }
-        return files;
     }
 
     private CachedTrack FinishOpen(DriveTrack track, CachedTrack file, bool keepOffline, CancellationToken cancellationToken)

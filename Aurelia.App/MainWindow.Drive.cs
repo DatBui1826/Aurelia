@@ -45,23 +45,6 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task RefreshLibraryAsync(DriveTrack? select = null)
-    {
-        select ??= DriveTracks.SelectedItem as DriveTrack;
-        var tracks = await Task.Run(_library.List);
-        if (_closing)
-        {
-            return;
-        }
-
-        DriveTracks.ItemsSource = tracks;
-        DriveTracks.Visibility = tracks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        EmptyLibrary.Visibility = tracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        DriveTracks.SelectedItem = select is null ? tracks.FirstOrDefault() :
-            tracks.FirstOrDefault(track => track.AccountId == select.AccountId && track.FileId == select.FileId);
-        UpdateDriveControls();
-    }
-
     private async void DriveClicked(object sender, RoutedEventArgs args)
     {
         await RunDriveAsync("Chọn các file FLAC trong trình duyệt…", async (status, cancellationToken) =>
@@ -118,15 +101,17 @@ public sealed partial class MainWindow
             return;
         }
 
-        var selected = DriveTracks.Items.OfType<DriveTrack>().FirstOrDefault(track =>
-            track.AccountId == next.AccountId && track.FileId == next.FileId);
+        var selected = _driveLibrary.Find(next.Id);
         if (selected is null)
         {
             _driveQueue = null;
             return;
         }
 
-        DriveTracks.SelectedItem = selected;
+        if (DriveTracks.Items.Contains(selected))
+        {
+            DriveTracks.SelectedItem = selected;
+        }
         if (!await PlayDriveTrackAsync(selected, output))
         {
             _driveQueue = null;
@@ -162,6 +147,10 @@ public sealed partial class MainWindow
                 if (track != selected)
                 {
                     await RefreshLibraryAsync(track);
+                }
+                else if (!offline)
+                {
+                    await RefreshDrivePinForTrackAsync(track);
                 }
 
                 await _outputSuspension;
@@ -378,7 +367,9 @@ public sealed partial class MainWindow
         PlayDriveButton.IsEnabled = ready && DriveTracks.SelectedItem is DriveTrack;
         DriveOfflineButton.Content = _selectedTrackPinned == true ? "Bỏ giữ ngoại tuyến" : "Giữ ngoại tuyến";
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
-        DriveQueueCheck.IsEnabled = ready && DriveTracks.Items.Count > 0;
+        DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
+        DrivePinnedOnlyCheck.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;
+        DriveQueueCheck.IsEnabled = ready && (DriveTracks.Items.Count > 0 || DriveQueueCheck.IsChecked == true);
         ReconnectDriveButton.IsEnabled = ready;
         DisconnectDriveButton.IsEnabled = ready && _driveConnected;
         ManageDriveCacheButton.IsEnabled = ready;
@@ -388,6 +379,11 @@ public sealed partial class MainWindow
 
     private async void DriveSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
+        if (_applyingDriveFilter)
+        {
+            return;
+        }
+
         if (_loadingDriveTrack is not null && !Equals(_loadingDriveTrack, DriveTracks.SelectedItem))
         {
             _driveCancellation?.Cancel();

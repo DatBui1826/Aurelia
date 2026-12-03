@@ -2,7 +2,12 @@ using Microsoft.Data.Sqlite;
 
 namespace Aurelia.App.Drive;
 
-internal sealed record DriveTrack(string AccountId, string FileId, string Name, long Size, string Revision, string? Md5);
+internal readonly record struct DriveTrackId(string AccountId, string FileId);
+
+internal sealed record DriveTrack(string AccountId, string FileId, string Name, long Size, string Revision, string? Md5)
+{
+    internal DriveTrackId Id => new(AccountId, FileId);
+}
 
 internal sealed class DriveLibrary(string path)
 {

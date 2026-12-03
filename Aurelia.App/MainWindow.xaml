@@ -24,7 +24,12 @@
                 <ProgressBar x:Name="DriveProgress" Visibility="Collapsed"
                     AutomationProperties.Name="Tiến độ tải bài từ Google Drive" />
                 <TextBlock Text="Thư viện Google Drive" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <TextBlock x:Name="EmptyLibrary" Text="Chưa có bài từ Google Drive." TextWrapping="Wrap" />
+                <TextBox x:Name="DriveSearchBox" PlaceholderText="Tìm theo tên file" IsEnabled="False"
+                    AutomationProperties.Name="Tìm bài theo tên file" TextChanged="DriveSearchChanged" />
+                <CheckBox x:Name="DrivePinnedOnlyCheck" Content="Chỉ bài đã giữ ngoại tuyến" IsEnabled="False"
+                    Checked="DrivePinnedFilterChanged" Unchecked="DrivePinnedFilterChanged" />
+                <TextBlock x:Name="EmptyLibrary" Text="Chưa có bài từ Google Drive." TextWrapping="Wrap"
+                    AutomationProperties.LiveSetting="Polite" />
                 <ListView x:Name="DriveTracks" MaxHeight="180" Visibility="Collapsed"
                     SelectionChanged="DriveSelectionChanged" AutomationProperties.Name="Bài hát từ Google Drive">
                     <ListView.ItemTemplate>
@@ -36,7 +41,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <CheckBox x:Name="DriveQueueCheck" Content="Phát liên tiếp" IsEnabled="False"
                         Unchecked="DriveQueueUnchecked"
-                        ToolTipService.ToolTip="Bật rồi bấm Phát bài đã chọn để phát tiếp theo thứ tự thư viện của tài khoản này." />
+                        ToolTipService.ToolTip="Bật rồi bấm Phát bài đã chọn để phát liên tiếp các bài đang hiển thị của tài khoản này." />
                     <Button x:Name="DriveOfflineButton" Content="Giữ ngoại tuyến" Click="DriveOfflineClicked" IsEnabled="False" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8">

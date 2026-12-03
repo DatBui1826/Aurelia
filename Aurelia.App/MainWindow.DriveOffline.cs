@@ -24,6 +24,7 @@ public sealed partial class MainWindow
                 if (isPinned)
                 {
                     await Task.Run(() => _cache.Unpin(selected), cancellationToken);
+                    await RefreshLibraryAsync();
                     ShowDriveStatus(InfoBarSeverity.Success, $"Đã bỏ giữ ngoại tuyến {selected.Name}.");
                     return;
                 }
@@ -39,10 +40,7 @@ public sealed partial class MainWindow
 
                 _loadingDriveTrack = null;
                 UpdateDriveControls();
-                if (!prepared.Offline && prepared.Track != selected)
-                {
-                    await RefreshLibraryAsync(Equals(DriveTracks.SelectedItem, selected) ? prepared.Track : null);
-                }
+                await RefreshLibraryAsync();
                 ShowDriveStatus(InfoBarSeverity.Success, $"Đã giữ ngoại tuyến {prepared.Track.Name}.");
             }
             finally
@@ -67,20 +65,23 @@ public sealed partial class MainWindow
             return;
         }
 
-        bool pinned;
-        try
-        {
-            pinned = await Task.Run(() => _cache.GetPinnedTrack(selected) is not null);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
+        bool? pinned = await Task.Run(() => ReadOfflinePin(selected));
         if (!_closing && version == _pinReadVersion)
         {
             _selectedTrackPinned = pinned;
             UpdateDriveControls();
+        }
+    }
+
+    private bool? ReadOfflinePin(DriveTrack track)
+    {
+        try
+        {
+            return _cache.GetPinnedTrack(track) is not null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 }

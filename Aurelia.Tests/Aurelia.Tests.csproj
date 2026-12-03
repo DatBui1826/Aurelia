@@ -21,6 +21,7 @@
     <Compile Include="../Aurelia.App/Drive/DriveClient.cs" Link="Drive/DriveClient.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveConnectionStore.cs" Link="Drive/DriveConnectionStore.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveLibrary.cs" Link="Drive/DriveLibrary.cs" />
+    <Compile Include="../Aurelia.App/Drive/DriveLibraryFilter.cs" Link="Drive/DriveLibraryFilter.cs" />
     <Compile Include="../Aurelia.App/Drive/DrivePlayback.cs" Link="Drive/DrivePlayback.cs" />
     <Compile Include="../Aurelia.App/Drive/DrivePlaybackQueue.cs" Link="Drive/DrivePlaybackQueue.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveRetry.cs" Link="Drive/DriveRetry.cs" />

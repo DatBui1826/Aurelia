@@ -85,6 +85,7 @@ public sealed class DriveCacheTests : IDisposable
 
         var reopened = new DriveCache(CachePath);
         Assert.Equal(track, reopened.GetPinnedTrack(track));
+        Assert.Equal(track.Id, Assert.Single(reopened.ListPinnedTrackIds()));
         Assert.Null(reopened.GetPinnedTrack(track with { AccountId = "other-account" }));
         var remaining = reopened.Clear();
         Assert.Equal(_audio.Length, remaining.Bytes);
@@ -92,6 +93,7 @@ public sealed class DriveCacheTests : IDisposable
 
         reopened.Unpin(track);
         Assert.Null(reopened.GetPinnedTrack(track));
+        Assert.Empty(reopened.ListPinnedTrackIds());
         Assert.Equal(0, reopened.Clear().Bytes);
     }
 
@@ -113,6 +115,24 @@ public sealed class DriveCacheTests : IDisposable
         Assert.NotNull(offline);
         Assert.Null(cache.TryOpen(second));
         Assert.Equal(_audio.Length, cache.Measure().PinnedBytes);
+    }
+
+    [Fact]
+    public async Task PinListingReflectsAnIncompleteCopyAndTheSameRevisionAfterRepair()
+    {
+        var track = Track("offline");
+        var cache = new DriveCache(CachePath);
+        string path;
+        using (var downloaded = await cache.GetAsync(track, RespondAsync, _progress, CancellationToken.None, keepOffline: true))
+        {
+            path = downloaded.Path;
+        }
+
+        File.WriteAllBytes(path, [0]);
+        Assert.Empty(cache.ListPinnedTrackIds());
+
+        using var repaired = await DownloadAsync(cache, track);
+        Assert.Equal(track.Id, Assert.Single(cache.ListPinnedTrackIds()));
     }
 
     [Fact]

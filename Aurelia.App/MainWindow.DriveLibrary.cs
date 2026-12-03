@@ -1,0 +1,132 @@
+using Aurelia.App.Drive;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Aurelia.App;
+
+public sealed partial class MainWindow
+{
+    private DriveLibraryFilter _driveLibrary = new([]);
+    private IReadOnlySet<DriveTrackId>? _pinnedDriveTracks;
+    private int _pinSnapshotVersion;
+    private bool _applyingDriveFilter;
+
+    private async Task RefreshLibraryAsync(DriveTrack? select = null)
+    {
+        int version = ++_pinSnapshotVersion;
+        var (library, pinned) = await Task.Run(() => (new DriveLibraryFilter(_library.List()), ReadPinnedDriveTracks()));
+        if (_closing)
+        {
+            return;
+        }
+
+        _driveLibrary = library;
+        if (version == _pinSnapshotVersion)
+        {
+            SetPinnedDriveTracks(pinned);
+        }
+        ApplyDriveLibraryFilter(select?.Id);
+    }
+
+    private IReadOnlySet<DriveTrackId>? ReadPinnedDriveTracks()
+    {
+        try
+        {
+            return _cache.ListPinnedTrackIds();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void DriveSearchChanged(object sender, TextChangedEventArgs args) => ApplyDriveLibraryFilter();
+
+    private async void DrivePinnedFilterChanged(object sender, RoutedEventArgs args)
+    {
+        ApplyDriveLibraryFilter();
+        if (_closing || DrivePinnedOnlyCheck?.IsChecked != true)
+        {
+            return;
+        }
+
+        int version = ++_pinSnapshotVersion;
+        var pinned = await Task.Run(ReadPinnedDriveTracks);
+        if (!_closing && version == _pinSnapshotVersion)
+        {
+            SetPinnedDriveTracks(pinned);
+            ApplyDriveLibraryFilter();
+        }
+    }
+
+    private void SetPinnedDriveTracks(IReadOnlySet<DriveTrackId>? pinned)
+    {
+        _pinnedDriveTracks = pinned;
+        if (pinned is null && DrivePinnedOnlyCheck.IsChecked == true)
+        {
+            DrivePinnedOnlyCheck.IsChecked = false;
+        }
+    }
+
+    private async Task RefreshDrivePinForTrackAsync(DriveTrack track)
+    {
+        if (_pinnedDriveTracks is null)
+        {
+            return;
+        }
+
+        int version = ++_pinSnapshotVersion;
+        bool? pinned = await Task.Run(() => ReadOfflinePin(track));
+        if (_closing || version != _pinSnapshotVersion || pinned is not { } held ||
+            _pinnedDriveTracks is not { } current || current.Contains(track.Id) == held)
+        {
+            return;
+        }
+
+        var updated = new HashSet<DriveTrackId>(current);
+        if (held)
+        {
+            updated.Add(track.Id);
+        }
+        else
+        {
+            updated.Remove(track.Id);
+        }
+        _pinnedDriveTracks = updated;
+        if (DrivePinnedOnlyCheck.IsChecked == true)
+        {
+            ApplyDriveLibraryFilter();
+        }
+    }
+
+    private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null)
+    {
+        if (_closing || DriveSearchBox is null || DrivePinnedOnlyCheck is null || DriveTracks is null)
+        {
+            return;
+        }
+
+        DriveTrackId? previousId = (DriveTracks.SelectedItem as DriveTrack)?.Id;
+        bool onlyPinned = DrivePinnedOnlyCheck.IsChecked == true;
+        string query = DriveSearchBox.Text;
+        var visible = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null);
+
+        _applyingDriveFilter = true;
+        try
+        {
+            DriveTracks.ItemsSource = visible;
+            DriveTracks.Visibility = visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyLibrary.Visibility = visible.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+            EmptyLibrary.Text = _driveLibrary.Count == 0 ? "Chưa có bài từ Google Drive." :
+                onlyPinned && string.IsNullOrWhiteSpace(query) ? "Chưa có bài đã giữ ngoại tuyến." : "Không tìm thấy bài phù hợp.";
+            DriveTracks.SelectedItem = visible.FirstOrDefault(track => track.Id == selectedId) ??
+                visible.FirstOrDefault(track => track.Id == previousId) ??
+                (_loadingDriveTrack is null ? visible.FirstOrDefault() : null);
+        }
+        finally
+        {
+            _applyingDriveFilter = false;
+        }
+        _ = RefreshOfflinePinAsync();
+    }
+}
