@@ -148,8 +148,11 @@ public sealed class LocalPlaybackTests
         await WaitForAsync(state => state.IsPlaying && state.Position > earlier + TimeSpan.FromMilliseconds(100));
         Assert.False(player.Track!.IsEqualized);
 
+        player.Seek(track.Duration);
+        Assert.False(Read().ReachedEnd);
         player.Seek(track.Duration - TimeSpan.FromMilliseconds(250));
-        await WaitForAsync(state => !state.IsPlaying && state.Position == track.Duration);
+        player.SetPlaying(true);
+        await WaitForAsync(state => !state.IsPlaying && state.Position == track.Duration && state.ReachedEnd);
         player.TogglePlayback();
         await WaitForAsync(state => state.IsPlaying && state.Position.TotalMilliseconds is > 30 and < 750);
 

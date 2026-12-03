@@ -1,4 +1,5 @@
 using Aurelia.App.Drive;
+using Aurelia.Audio;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -16,6 +17,7 @@ public sealed partial class MainWindow
     private bool _libraryLoading = true;
     private bool _driveConnected;
     private DriveTrack? _loadingDriveTrack;
+    private DrivePlaybackQueue? _driveQueue;
     private DriveCache.CachedTrack? _playingCacheFile;
     private string? _playingDriveName;
 
@@ -71,6 +73,10 @@ public sealed partial class MainWindow
                 return;
             }
 
+            if (_driveQueue is { } queue && queue.AccountId != result.AccountId)
+            {
+                _driveQueue = null;
+            }
             _driveConnected = true;
             await Task.Run(() => _library.Save(result.Tracks), cancellationToken);
             await RefreshLibraryAsync(result.Tracks.FirstOrDefault());
@@ -93,7 +99,46 @@ public sealed partial class MainWindow
             return;
         }
 
-        await RunDriveAsync("Đang kiểm tra file trên Google Drive…", async (status, cancellationToken) =>
+        var queue = DriveQueueCheck.IsChecked == true
+            ? new DrivePlaybackQueue(DriveTracks.Items.OfType<DriveTrack>(), selected) : null;
+        _driveQueue = null;
+        if (await PlayDriveTrackAsync(selected))
+        {
+            _driveQueue = queue;
+        }
+    }
+
+    private void DriveQueueUnchecked(object sender, RoutedEventArgs args) => _driveQueue = null;
+
+    private async Task AdvanceDriveQueueAsync(PlaybackSnapshot snapshot)
+    {
+        if (_driveCancellation is not null || _libraryLoading || _player.OutputDeviceId is not { } output ||
+            _driveQueue?.TakeNext(snapshot) is not { } next)
+        {
+            return;
+        }
+
+        var selected = DriveTracks.Items.OfType<DriveTrack>().FirstOrDefault(track =>
+            track.AccountId == next.AccountId && track.FileId == next.FileId);
+        if (selected is null)
+        {
+            _driveQueue = null;
+            return;
+        }
+
+        DriveTracks.SelectedItem = selected;
+        if (!await PlayDriveTrackAsync(selected, output))
+        {
+            _driveQueue = null;
+        }
+    }
+
+    private async Task<bool> PlayDriveTrackAsync(DriveTrack selected, string? automaticOutput = null)
+    {
+        bool opened = false;
+        string initialStatus = automaticOutput is null ? "Đang kiểm tra file trên Google Drive…" :
+            $"Đang chuẩn bị bài kế tiếp · {selected.Name}…";
+        await RunDriveAsync(initialStatus, async (status, cancellationToken) =>
         {
             _loadingDriveTrack = selected;
             UpdateDriveControls();
@@ -126,10 +171,13 @@ public sealed partial class MainWindow
                     await RefreshLibraryAsync(track);
                 }
 
+                await _outputSuspension;
                 cancellationToken.ThrowIfCancellationRequested();
                 await RunCommandAsync(() => Task.Run(() =>
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     string path = cached.Path;
+                    bool outputSuspended = _player.IsOutputSuspended;
                     _player.Open(path);
                     _playingCacheFile?.Dispose();
                     _playingCacheFile = cached;
@@ -137,8 +185,25 @@ public sealed partial class MainWindow
                     _playingDriveName = track.Name;
                     _openedLyricsTrack = LyricsTrack.ForDriveFile(lyricsKey, path, track.Name, track.Revision, prefetch, offline);
                     prefetch = null;
-                    _player.TogglePlayback();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var pendingOutput = Volatile.Read(ref _pendingOutputChange);
+                    if (automaticOutput is not null && (outputSuspended || _player.IsOutputDifferentFrom(automaticOutput) ||
+                        pendingOutput is not null && _player.IsOutputDifferentFrom(pendingOutput.DeviceId)))
+                    {
+                        _player.SuspendOutput();
+                    }
+                    else
+                    {
+                        _player.SetPlaying(true);
+                    }
+                    opened = true;
                 }, cancellationToken), propagateError: true);
+                if (!opened)
+                {
+                    ShowDriveStatus(InfoBarSeverity.Informational, "Chưa mở được bài. Bấm Phát bài đã chọn để thử lại.");
+                    return;
+                }
+
                 if (offline)
                 {
                     ShowDriveStatus(InfoBarSeverity.Informational, $"Đang phát ngoại tuyến bản đã tải của {track.Name}.");
@@ -154,6 +219,7 @@ public sealed partial class MainWindow
                 prefetch?.Dispose();
             }
         });
+        return opened;
     }
 
     private async void ManageDriveCacheClicked(object sender, RoutedEventArgs args)
@@ -212,6 +278,10 @@ public sealed partial class MainWindow
             bool connected = await _drive.ReconnectAsync(cancellationToken);
             if (!_closing)
             {
+                if (connected)
+                {
+                    _driveQueue = null;
+                }
                 _driveConnected |= connected;
                 ShowDriveStatus(connected ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
                     connected ? "Đã kết nối Google Drive. Bạn có thể phát bài trong thư viện." : "Bạn đã hủy kết nối.");
@@ -224,6 +294,7 @@ public sealed partial class MainWindow
         await RunDriveAsync("Đang ngắt kết nối Google Drive…", async (_, cancellationToken) =>
         {
             await Task.Run(_drive.Disconnect, cancellationToken);
+            _driveQueue = null;
             _driveConnected = false;
             if (!_closing)
             {
@@ -311,6 +382,7 @@ public sealed partial class MainWindow
         bool ready = !_closing && !_libraryLoading && !_busy && _driveCancellation is null;
         DriveButton.IsEnabled = ready;
         PlayDriveButton.IsEnabled = ready && DriveTracks.SelectedItem is DriveTrack;
+        DriveQueueCheck.IsEnabled = ready && DriveTracks.Items.Count > 0;
         ReconnectDriveButton.IsEnabled = ready;
         DisconnectDriveButton.IsEnabled = ready && _driveConnected;
         ManageDriveCacheButton.IsEnabled = ready;
@@ -345,6 +417,7 @@ public sealed partial class MainWindow
         _playingCacheFile?.Dispose();
         _playingCacheFile = null;
         _playingDriveName = null;
+        _driveQueue = null;
     }
 
     private void DisposePlayer()

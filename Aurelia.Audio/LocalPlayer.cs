@@ -18,7 +18,10 @@ public sealed record TrackDetails(string FileName, TimeSpan Duration, TrackForma
     public ExclusiveFallback? Fallback { get; init; }
 }
 
-public sealed record PlaybackSnapshot(TimeSpan Position, bool IsPlaying, Exception? Error);
+public sealed record PlaybackSnapshot(TimeSpan Position, bool IsPlaying, Exception? Error)
+{
+    public bool ReachedEnd { get; init; }
+}
 
 // The application serializes commands and only reads the clock between commands.
 public sealed class LocalPlayer : IDisposable
@@ -35,6 +38,7 @@ public sealed class LocalPlayer : IDisposable
     public TrackDetails? Track { get; private set; }
     public bool EqualizerEnabled => _equalizer is not null;
     public bool HasPlaybackSession => _session is not null;
+    public string? OutputDeviceId => _session?.Player.DeviceId;
     public bool IsOutputSuspended { get; private set; }
     public bool PreferExclusive { get; private set; }
 
@@ -355,7 +359,7 @@ public sealed class LocalPlayer : IDisposable
         {
             var error = _session.Error;
             return new PlaybackSnapshot(error is null ? Track.Duration : _session.LastPosition,
-                false, error);
+                false, error) { ReachedEnd = error is null };
         }
 
         if (state == PlaybackState.Stopped)

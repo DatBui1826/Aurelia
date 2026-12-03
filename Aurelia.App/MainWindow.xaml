@@ -33,6 +33,9 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+                <CheckBox x:Name="DriveQueueCheck" Content="Phát liên tiếp" IsEnabled="False"
+                    Unchecked="DriveQueueUnchecked"
+                    ToolTipService.ToolTip="Bật rồi bấm Phát bài đã chọn để phát tiếp theo thứ tự thư viện của tài khoản này." />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button x:Name="PlayDriveButton" Content="Phát bài đã chọn" Click="PlayDriveClicked" IsEnabled="False" />
                     <Button x:Name="ReconnectDriveButton" Content="Kết nối lại" Click="ReconnectDriveClicked" IsEnabled="False" />

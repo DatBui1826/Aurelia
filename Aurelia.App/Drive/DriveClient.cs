@@ -19,7 +19,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
     private AccessToken? _token;
     private DriveConnection? _connection;
 
-    internal sealed record Import(IReadOnlyList<DriveTrack> Tracks, int Skipped);
+    internal sealed record Import(string AccountId, IReadOnlyList<DriveTrack> Tracks, int Skipped);
     private sealed record AccessToken(string Value, string? RefreshToken, DateTimeOffset ExpiresAt);
 
     public async Task<Import?> ImportAsync(IProgress<string> progress, CancellationToken cancellationToken)
@@ -51,7 +51,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
 
         cancellationToken.ThrowIfCancellationRequested();
         SaveConnection(selection.Value.Connection, selection.Value.Token);
-        return new Import(tracks, selection.Value.FileIds.Count - tracks.Count);
+        return new Import(selection.Value.Connection.AccountId, tracks, selection.Value.FileIds.Count - tracks.Count);
     }
 
     public async Task<bool> ReconnectAsync(CancellationToken cancellationToken)

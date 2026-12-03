@@ -17,6 +17,7 @@
   <ItemGroup>
     <Compile Include="../Aurelia.App/Drive/DriveCache.cs" Link="Drive/DriveCache.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveLibrary.cs" Link="Drive/DriveLibrary.cs" />
+    <Compile Include="../Aurelia.App/Drive/DrivePlaybackQueue.cs" Link="Drive/DrivePlaybackQueue.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveRetry.cs" Link="Drive/DriveRetry.cs" />
     <Compile Include="../Aurelia.App/Drive/PickerCallback.cs" Link="Drive/PickerCallback.cs" />
     <Compile Include="../Aurelia.App/LyricsFileMetadata.cs" Link="LyricsFileMetadata.cs" />

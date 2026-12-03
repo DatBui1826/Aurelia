@@ -184,11 +184,11 @@ public sealed partial class MainWindow : Window
         UpdateEnabled();
     }
 
-    private void UpdatePosition()
+    private PlaybackSnapshot? UpdatePosition()
     {
         if (_busy || _closing || _seekTimer.IsRunning)
         {
-            return;
+            return null;
         }
 
         try
@@ -197,7 +197,7 @@ public sealed partial class MainWindow : Window
             if (LocalPlayer.IsOutputLost(snapshot.Error))
             {
                 _ = SuspendPlaybackForOutputChangeAsync();
-                return;
+                return null;
             }
 
             PlayButton.Content = snapshot.IsPlaying ? PauseText : "Phát";
@@ -211,6 +211,8 @@ public sealed partial class MainWindow : Window
                 _lastPlaybackError = snapshot.Error;
                 ShowError(snapshot.Error);
             }
+
+            return snapshot;
         }
         catch (Exception exception)
         {
@@ -219,6 +221,8 @@ public sealed partial class MainWindow : Window
                 _lastPlaybackError = exception;
                 ShowError(exception);
             }
+
+            return null;
         }
     }
 

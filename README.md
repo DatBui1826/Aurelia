@@ -111,6 +111,8 @@ Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm
 4. Bấm **Thêm từ Google Drive**, đăng nhập và chọn một hoặc nhiều file `.flac` trong trình duyệt. Các bài đã chọn sẽ hiện trong **Thư viện Google Drive** và còn ở đó sau khi mở lại Aurelia.
 5. Chọn một bài rồi bấm **Phát bài đã chọn**. Aurelia kiểm tra quyền và phiên bản file trên Drive, tải bài vào bộ nhớ đệm khi cần, rồi phát. Bấm **Hủy** hoặc chọn bài khác nếu muốn dừng lần tải đang chạy.
 
+Bật **Phát liên tiếp** trước khi bấm **Phát bài đã chọn** để nghe lần lượt những bài phía sau trong thư viện của cùng tài khoản. Khi bài đang nghe kết thúc, Aurelia chuẩn bị bài kế tiếp. Bài chưa có trong bộ nhớ đệm được tải lúc đó nên có thể phải chờ. Hàng đợi dừng khi hết danh sách, khi bạn hủy lượt tải hoặc khi bài kế tiếp không mở được. Chọn một bài khác rồi bấm **Phát bài đã chọn** để bắt đầu từ vị trí mới.
+
 Thư viện và các bài đã tải nằm trong `%LOCALAPPDATA%\Aurelia` và được giữ sau khi đóng ứng dụng. Khi phát lại, Aurelia dùng bản đã tải nếu phiên bản file vẫn trùng với bản trên Drive. Bộ nhớ đệm giới hạn 1 GiB và ưu tiên dọn những bài lâu nhất chưa phát khi cần thêm chỗ. Bấm **Bộ nhớ đệm** để xem dung lượng hoặc dọn các bản đã tải. Aurelia giữ lại bài đang mở và danh sách bài trong thư viện.
 
 Khi có mạng, Aurelia kiểm tra lại quyền truy cập và phiên bản file trước khi phát. Nếu không kết nối được với Google, bạn có thể nghe bản đã tải của tài khoản Drive đang kết nối và xem lời đã lưu trên máy. Nếu Google báo file đã xóa hoặc mất quyền, cần cấp lại quyền hoặc chọn lại file để nghe từ Drive hay từ bộ nhớ đệm.

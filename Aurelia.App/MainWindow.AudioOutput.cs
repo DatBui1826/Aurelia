@@ -11,6 +11,7 @@ public sealed partial class MainWindow
 {
     private MMDeviceEnumerator? _outputDevices;
     private DefaultDeviceChangedEventArgs? _pendingOutputChange;
+    private Task _outputSuspension = Task.CompletedTask;
 
     private void StartWatchingAudioOutput()
     {
@@ -49,7 +50,10 @@ public sealed partial class MainWindow
             return;
         }
 
-        UpdatePosition();
+        if (UpdatePosition() is { ReachedEnd: true } snapshot)
+        {
+            await AdvanceDriveQueueAsync(snapshot);
+        }
     }
 
     private bool TakeOutputChange() => Interlocked.Exchange(ref _pendingOutputChange, null) is { } change &&
@@ -58,7 +62,8 @@ public sealed partial class MainWindow
     private Task SuspendPlaybackForOutputChangeAsync()
     {
         TimeSpan? pendingSeek = _seekTimer.IsRunning ? TimeSpan.FromSeconds(Timeline.Value) : null;
-        return RunCommandAsync(() => Task.Run(() => _player.SuspendOutput(pendingSeek)));
+        _outputSuspension = RunCommandAsync(() => Task.Run(() => _player.SuspendOutput(pendingSeek)));
+        return _outputSuspension;
     }
 
     private async void PreferExclusiveClicked(object sender, RoutedEventArgs args)
