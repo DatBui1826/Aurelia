@@ -4,7 +4,7 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
 {
     internal sealed record PreparedTrack(DriveTrack Track, DriveCache.CachedTrack File, bool Offline);
 
-    public async Task<PreparedTrack> PrepareAsync(DriveTrack selected, Action<DriveTrack> prepareDownload,
+    public async Task<PreparedTrack> PrepareAsync(DriveTrack selected, Action<DriveTrack> onDownloadStarting,
         IProgress<double> progress, CancellationToken cancellationToken)
     {
         try
@@ -34,8 +34,14 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
                 library.Save([current]);
             }
 
-            prepareDownload(current);
-            var file = await cache.GetAsync(current, cancel => drive.OpenDownloadAsync(current, token, cancel),
+            // GetAsync invokes the downloader only after a cache miss. Prefetch once even if Drive retries.
+            Action<DriveTrack>? prepareDownload = onDownloadStarting;
+            var file = await cache.GetAsync(current, cancel =>
+            {
+                prepareDownload?.Invoke(current);
+                prepareDownload = null;
+                return drive.OpenDownloadAsync(current, token, cancel);
+            },
                 progress, cancellationToken).ConfigureAwait(false);
             try
             {

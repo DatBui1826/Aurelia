@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         CancellationToken token = cancellation.Token;
         try
         {
-            var (lyrics, offset, revision, cached) = await Task.Run(() =>
+            var (lyrics, offset, metadata, revision, cached) = await Task.Run(() =>
             {
                 var saved = _lyricsStore.Read(track.Key);
                 string? text = saved.Text;
@@ -82,11 +82,17 @@ public sealed partial class MainWindow
 
                 if (text is not null)
                 {
-                    return (ParseLrc(text), saved.Offset, (string?)null, (OnlineLyrics?)null);
+                    return (ParseLrc(text), saved.Offset, default(LyricsFileMetadata), (string?)null, (OnlineLyrics?)null);
+                }
+
+                var metadata = LyricsFileMetadata.Read(track.AudioPath, track.Name);
+                if (metadata.Embedded is not null)
+                {
+                    return ((LrcLyrics?)null, saved.Offset, metadata, (string?)null, (OnlineLyrics?)null);
                 }
 
                 string revision = track.Revision();
-                return ((LrcLyrics?)null, saved.Offset, revision, _lyricsStore.ReadOnline(track.Key, revision));
+                return ((LrcLyrics?)null, saved.Offset, metadata, revision, _lyricsStore.ReadOnline(track.Key, revision));
             }, token);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentLyricsTrack(track))
@@ -98,6 +104,13 @@ public sealed partial class MainWindow
             if (lyrics is not null)
             {
                 SetLyrics(lyrics, offset, "");
+                return;
+            }
+
+            if (metadata.Embedded is { } embedded)
+            {
+                string status = embedded.Timed is not null ? "Lời đồng bộ · Nhúng trong FLAC" : "Lời thường · Nhúng trong FLAC";
+                SetLyrics(embedded.Timed, offset, status, embedded.Plain);
                 return;
             }
 
@@ -114,7 +127,7 @@ public sealed partial class MainWindow
             }
 
             SetLyrics(null, offset, "Đang tìm lời từ LRCLIB…");
-            OnlineLyrics? online = await FindOnlineLyricsAsync(track, duration, token);
+            OnlineLyrics? online = await FindOnlineLyricsAsync(track, metadata.Query, duration, token);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentLyricsTrack(track))
             {

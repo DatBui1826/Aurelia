@@ -52,10 +52,9 @@ public sealed partial class MainWindow
         }));
     }
 
-    private async Task<OnlineLyrics?> FindOnlineLyricsAsync(LyricsTrack track, TimeSpan duration,
+    private async Task<OnlineLyrics?> FindOnlineLyricsAsync(LyricsTrack track, LyricsQuery? query, TimeSpan duration,
         CancellationToken cancellationToken)
     {
-        var query = await Task.Run(() => ReadLyricsQuery(track), cancellationToken);
         if (query is null || duration <= TimeSpan.Zero)
         {
             return null;
@@ -87,29 +86,5 @@ public sealed partial class MainWindow
         string? plain = string.IsNullOrWhiteSpace(candidate.PlainLyrics) ? null : candidate.PlainLyrics.Trim();
         return candidate.Instrumental || synced is not null || plain is not null
             ? new OnlineLyrics(synced, plain, candidate.Instrumental) : null;
-    }
-
-    private static LyricsQuery? ReadLyricsQuery(LyricsTrack track)
-    {
-        var fallback = LyricsQuery.FromFileName(track.Name);
-        try
-        {
-            using var audio = TagLib.File.Create(track.AudioPath, TagLib.ReadStyle.None);
-            var tags = audio.Tag;
-            string artists = string.Join(", ", tags.Performers.Where(value => !string.IsNullOrWhiteSpace(value))).Trim();
-            string? title = string.IsNullOrWhiteSpace(tags.Title) ? fallback?.Title : tags.Title.Trim();
-            string? artist = artists.Length == 0 ? fallback?.Artist : artists;
-            if (title is not null && artist is not null)
-            {
-                return new LyricsQuery(title, artist, string.IsNullOrWhiteSpace(tags.Album) ? null : tags.Album.Trim());
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                           TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
-        {
-            // Missing or unreadable tags must not stop playback or a filename search.
-        }
-
-        return fallback;
     }
 }

@@ -70,7 +70,9 @@ Bật **Ưu tiên WASAPI Exclusive (thử nghiệm)** để thử mở luồng �
 | Exclusive 16 bit / 44,1 kHz stereo | Mở luồng với tín hiệu im lặng. Đồng hồ WASAPI tiến hơn 100 ms ở định dạng PCM 16 bit / 44,1 kHz. |
 | Exclusive 96 kHz stereo | Driver không báo định dạng tương thích cho PCM 24 bit, PCM 24 bit trong mẫu 32 bit hay float 32 bit. |
 
-Các giá trị PEQ đo tại luồng số trước WASAPI. Kết quả Exclusive xác nhận định dạng và đồng hồ render trên Realtek. Sonata BHD 2026 cần đo khi thiết bị xuất hiện trong Windows. Shared là chế độ mặc định. [Chế độ Exclusive của WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/exclusive-mode-streams)
+Các giá trị PEQ đo tại luồng số trước WASAPI. Kết quả Exclusive xác nhận định dạng và đồng hồ render trên Realtek. Shared là chế độ mặc định. [Chế độ Exclusive của WASAPI](https://learn.microsoft.com/windows/win32/coreaudio/exclusive-mode-streams)
+
+Trên cùng máy Windows 10, bản x64 cũng phát mẫu FLAC 24 bit / 96 kHz stereo qua đầu ra **Headphones (TempoTec HD USB AUDIO)**. Ở Shared, bộ trộn Windows báo float 32 bit / 48 kHz. Khi bật Exclusive, Aurelia mở luồng PCM 24 bit / 96 kHz stereo và đồng hồ WASAPI tiến khi phát.
 
 Chạy ca Exclusive riêng để đầu ra có thể cấp quyền độc quyền trong lúc phát tín hiệu im lặng.
 
@@ -95,7 +97,7 @@ Remove-Item Env:AURELIA_MEASURE_EXCLUSIVE
 
 Trên thiết bị thử, giảm bộ đệm yêu cầu của WASAPI Shared từ 200 ms xuống 50 ms làm vị trí render sau lệnh tạm dừng chỉ tiến thêm khoảng 65–71 ms, so với khoảng 211–220 ms trước đó. Ba lượt với mỗi mẫu FLAC 24/96, FLAC 16/44,1 và WAV 24/96 đều đạt khi tiếp tục, tua lúc đang phát hoặc tạm dừng, và phát lại sau khi hết bài.
 
-Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm tra trên Windows 11 x64 sạch còn cần chạy với cùng một FLAC 24/96 ở cả local và Drive. Chưa thử USB DAC.
+Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm tra trên Windows 11 x64 sạch còn cần chạy với cùng một FLAC 24/96 ở cả local và Drive.
 
 [Hướng dẫn WinUI 3](https://learn.microsoft.com/en-us/windows/apps/get-started/start-here?pivots=winui3-unpackaged-csharp&tabs=csharp%2Ccsharp-unpackaged) · [NAudio WasapiPlayer](https://github.com/naudio/NAudio/blob/main/Docs/WasapiPlayer.md)
 
@@ -134,9 +136,10 @@ Beta tiếp tục tải toàn bộ bài theo yêu cầu trước khi phát. Đ�
 
 - Với bài trên máy, đặt file `.lrc` UTF-8 cùng thư mục và cùng tên với file nhạc, ví dụ `Bai hat.flac` và `Bai hat.lrc`. Aurelia sẽ tìm lời khi mở bài.
 - Với bài trên máy hoặc Drive, hãy phát bài rồi chọn **Chọn file lời (.lrc)** trong mục **Lời bài hát**. Bản lời chọn thủ công được lưu theo bài trên máy.
+- Aurelia đọc lời nhúng trong các tag `LYRICS`, `SYNCEDLYRICS` và `UNSYNCEDLYRICS` của FLAC. Nếu lời có mốc thời gian dạng LRC, Aurelia đồng bộ theo dòng. Nếu tag chỉ có văn bản, Aurelia hiện lời thường. Lời nhúng có thể hiện khi phát bản Drive đã tải ở chế độ ngoại tuyến. File `.lrc` đã chọn hoặc đặt cạnh bài trên máy được ưu tiên hơn lời nhúng.
 - Aurelia tô sáng dòng đang phát. Bấm một dòng để tua đến đó hoặc bỏ chọn **Tự cuộn lời** để đọc các dòng khác. Dùng **Sớm 100 ms**, **Trễ 100 ms** hoặc **Đặt lại** để chỉnh độ lệch theo bài. Mức chỉnh được lưu và cộng với `[offset:...]` của file.
 
-Khi không có file lời, Aurelia tự tìm trên [LRCLIB](https://lrclib.net/docs). Với bài Drive có tên dạng `Tên bài - Nghệ sĩ.flac`, ứng dụng có thể bắt đầu tìm trong lúc tải nhạc. Aurelia kiểm tra lại bằng thông tin đọc từ file và thời lượng thật trước khi dùng lời. Lời đã khớp được lưu trên máy theo phiên bản file. Lời đồng bộ được ưu tiên, còn lời thường được hiển thị nếu có. Lỗi mạng hoặc kết quả không rõ ràng không làm gián đoạn phát nhạc. Bạn vẫn có thể chọn `.lrc` để thay bản lời tự động.
+Khi không có file lời hoặc lời nhúng, Aurelia dùng lời đã lưu hoặc tự tìm trên LRCLIB. Với bài Drive có tên dạng `Tên bài - Nghệ sĩ.flac`, ứng dụng có thể bắt đầu tìm trong lúc tải nhạc. Aurelia kiểm tra lại bằng thông tin đọc từ file và thời lượng thật trước khi dùng lời. Lời đã khớp được lưu trên máy theo phiên bản file. Lời đồng bộ được ưu tiên, còn lời thường được hiển thị nếu có. Lỗi mạng hoặc kết quả không rõ ràng không làm gián đoạn phát nhạc. Bạn vẫn có thể chọn `.lrc` để thay bản lời tự động. [Tài liệu LRCLIB](https://lrclib.net/docs)
 
 LRCLIB nhận tên bài, nghệ sĩ và album nếu có để tìm lời. Thời lượng được đối chiếu trên máy. File nhạc và thông tin đăng nhập Drive không được gửi tới LRCLIB.
 
