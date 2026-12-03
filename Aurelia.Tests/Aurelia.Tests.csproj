@@ -9,6 +9,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.9" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
@@ -16,7 +17,11 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Aurelia.App/Drive/DriveCache.cs" Link="Drive/DriveCache.cs" />
+    <Compile Include="../Aurelia.App/Drive/DriveCache.Offline.cs" Link="Drive/DriveCache.Offline.cs" />
+    <Compile Include="../Aurelia.App/Drive/DriveClient.cs" Link="Drive/DriveClient.cs" />
+    <Compile Include="../Aurelia.App/Drive/DriveConnectionStore.cs" Link="Drive/DriveConnectionStore.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveLibrary.cs" Link="Drive/DriveLibrary.cs" />
+    <Compile Include="../Aurelia.App/Drive/DrivePlayback.cs" Link="Drive/DrivePlayback.cs" />
     <Compile Include="../Aurelia.App/Drive/DrivePlaybackQueue.cs" Link="Drive/DrivePlaybackQueue.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveRetry.cs" Link="Drive/DriveRetry.cs" />
     <Compile Include="../Aurelia.App/Drive/PickerCallback.cs" Link="Drive/PickerCallback.cs" />

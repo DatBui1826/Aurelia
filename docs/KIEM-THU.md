@@ -5,6 +5,7 @@
 3. Đưa cùng file FLAC lên Drive của bạn. Đặt OAuth JSON loại Desktop app vào `%LOCALAPPDATA%\Aurelia\google-oauth-desktop.json`. Chọn file bằng **Thêm từ Google Drive**, phát từ thư viện và kiểm tra tiến độ, tua và gắn lời bằng **Chọn file lời (.lrc)**. Chỉnh lời sớm 100 ms cho bài Drive. [Thiết lập Google Cloud cho Aurelia](https://github.com/DatBui1826/Aurelia/blob/codex/drive-resilience/README.md#th%C3%AAm-v%C3%A0-nghe-flac-t%E1%BB%AB-google-drive)
 4. Đóng và mở lại Aurelia. Phát lại bài từ thư viện Drive và kiểm tra độ lệch lời 100 ms. Trên máy thử, ngắt mạng rồi phát lại bản đã tải để kiểm tra thông báo phát ngoại tuyến. Bấm **Bộ nhớ đệm** để xem dung lượng.
 5. Thêm hai FLAC ngắn từ cùng tài khoản, bật **Phát liên tiếp**, chọn bài đầu và bấm **Phát bài đã chọn**. Bài thứ hai phải bắt đầu sau khi bài đầu kết thúc. Thử tạm dừng bài đầu và kiểm tra hàng đợi đứng yên. Thử hủy lượt tải bài thứ hai và kiểm tra Aurelia giữ bài đầu. Sau khi nghe hết bài cuối, danh sách dừng.
+6. Chọn một FLAC chưa tải rồi bấm **Giữ ngoại tuyến**. Kiểm tra bài tải xong và nút đổi thành **Bỏ giữ ngoại tuyến**. Đóng và mở lại, kiểm tra dung lượng đã giữ trong **Bộ nhớ đệm**, dọn bộ nhớ đệm nếu có bài tải tạm khác, rồi thử phát bản đã giữ khi mất mạng. Bấm **Bỏ giữ ngoại tuyến**, mở bài khác và dọn lại để kiểm tra bản tải cũ có thể được xóa.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 

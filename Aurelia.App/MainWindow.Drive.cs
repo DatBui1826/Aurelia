@@ -142,14 +142,7 @@ public sealed partial class MainWindow
         {
             _loadingDriveTrack = selected;
             UpdateDriveControls();
-            var progress = new Progress<double>(percent =>
-            {
-                if (!_closing && !cancellationToken.IsCancellationRequested && _driveCancellation is not null)
-                {
-                    DriveProgress.Visibility = Visibility.Visible;
-                    DriveProgress.Value = percent;
-                }
-            });
+            var progress = CreateDriveProgress(cancellationToken);
 
             string lyricsKey = LyricsTrack.DriveKey(selected.AccountId, selected.FileId);
             LyricsPrefetch? prefetch = null;
@@ -240,11 +233,12 @@ public sealed partial class MainWindow
                 Content = new TextBlock
                 {
                     Text = $"Đang dùng {FormatCacheBytes(usage.Bytes)} trên {FormatCacheBytes(usage.Limit)}. " +
-                        "Các bài đã tải có thể nghe ngoại tuyến. Dọn bộ nhớ đệm giữ lại bài đang mở.",
+                        $"Đã giữ ngoại tuyến {FormatCacheBytes(usage.PinnedBytes)}. " +
+                        "Dọn bộ nhớ đệm giữ lại các bài được giữ ngoại tuyến và bài đang mở.",
                     TextWrapping = TextWrapping.Wrap
                 },
                 PrimaryButtonText = "Dọn bộ nhớ đệm",
-                IsPrimaryButtonEnabled = usage.Bytes > 0,
+                IsPrimaryButtonEnabled = usage.Bytes > usage.PinnedBytes,
                 CloseButtonText = "Đóng",
                 DefaultButton = ContentDialogButton.Close
             };
@@ -382,6 +376,8 @@ public sealed partial class MainWindow
         bool ready = !_closing && !_libraryLoading && !_busy && _driveCancellation is null;
         DriveButton.IsEnabled = ready;
         PlayDriveButton.IsEnabled = ready && DriveTracks.SelectedItem is DriveTrack;
+        DriveOfflineButton.Content = _selectedTrackPinned == true ? "Bỏ giữ ngoại tuyến" : "Giữ ngoại tuyến";
+        DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
         DriveQueueCheck.IsEnabled = ready && DriveTracks.Items.Count > 0;
         ReconnectDriveButton.IsEnabled = ready;
         DisconnectDriveButton.IsEnabled = ready && _driveConnected;
@@ -390,15 +386,24 @@ public sealed partial class MainWindow
         DriveTracks.IsEnabled = ready || _loadingDriveTrack is not null;
     }
 
-    private void DriveSelectionChanged(object sender, SelectionChangedEventArgs args)
+    private async void DriveSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         if (_loadingDriveTrack is not null && !Equals(_loadingDriveTrack, DriveTracks.SelectedItem))
         {
             _driveCancellation?.Cancel();
         }
 
-        UpdateDriveControls();
+        await RefreshOfflinePinAsync();
     }
+
+    private IProgress<double> CreateDriveProgress(CancellationToken cancellationToken) => new Progress<double>(percent =>
+    {
+        if (!_closing && !cancellationToken.IsCancellationRequested && _driveCancellation is not null)
+        {
+            DriveProgress.Visibility = Visibility.Visible;
+            DriveProgress.Value = percent;
+        }
+    });
 
     private void CancelDriveClicked(object sender, RoutedEventArgs args) => _driveCancellation?.Cancel();
 

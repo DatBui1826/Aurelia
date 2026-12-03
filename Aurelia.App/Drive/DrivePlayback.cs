@@ -5,29 +5,11 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
     internal sealed record PreparedTrack(DriveTrack Track, DriveCache.CachedTrack File, bool Offline);
 
     public async Task<PreparedTrack> PrepareAsync(DriveTrack selected, Action<DriveTrack> onDownloadStarting,
-        IProgress<double> progress, CancellationToken cancellationToken)
+        IProgress<double> progress, CancellationToken cancellationToken, bool keepOffline = false)
     {
         try
         {
-            DriveTrack current;
-            string token;
-            try
-            {
-                (current, token) = await drive.CheckTrackAsync(selected, cancellationToken).ConfigureAwait(false);
-            }
-            catch (DriveException exception) when (exception.NetworkUnavailable)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (await drive.HasSavedConnectionAsync(selected.AccountId, cancellationToken).ConfigureAwait(false) &&
-                    library.FindOfflineTrack(selected) is { } offline && cache.TryOpen(offline) is { } offlineFile)
-                {
-                    return new PreparedTrack(offline, offlineFile, Offline: true);
-                }
-
-                throw new DriveException("Không kết nối được với Google Drive và bài này chưa có bản tải có thể phát ngoại tuyến.",
-                    innerException: exception);
-            }
-
+            var (current, token) = await drive.CheckTrackAsync(selected, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (current != selected)
             {
@@ -42,7 +24,7 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
                 prepareDownload = null;
                 return drive.OpenDownloadAsync(current, token, cancel);
             },
-                progress, cancellationToken).ConfigureAwait(false);
+            progress, cancellationToken, keepOffline).ConfigureAwait(false);
             try
             {
                 library.SetOfflineBlocked(current, blocked: false);
@@ -54,10 +36,37 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
                 throw;
             }
         }
+        catch (DriveException exception) when (exception.NetworkUnavailable)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await drive.HasSavedConnectionAsync(selected.AccountId, cancellationToken).ConfigureAwait(false) &&
+                library.FindOfflineTrack(selected) is { } offline &&
+                PrepareOffline(offline, keepOffline, cancellationToken) is { } saved)
+            {
+                return saved;
+            }
+
+            throw new DriveException("Không kết nối được với Google Drive và bài này chưa có bản tải có thể phát ngoại tuyến.",
+                innerException: exception);
+        }
         catch (DriveException exception) when (exception.FileUnavailable)
         {
             library.SetOfflineBlocked(selected, blocked: true);
             throw;
         }
+    }
+
+    private PreparedTrack? PrepareOffline(DriveTrack track, bool keepOffline, CancellationToken cancellationToken)
+    {
+        if (Open(track) is { } current)
+        {
+            return new PreparedTrack(track, current, Offline: true);
+        }
+
+        return cache.GetPinnedTrack(track) is { } pinned && Open(pinned) is { } file
+            ? new PreparedTrack(pinned, file, Offline: true) : null;
+
+        DriveCache.CachedTrack? Open(DriveTrack candidate) => keepOffline
+            ? cache.TryPinExisting(candidate, cancellationToken) : cache.TryOpen(candidate);
     }
 }

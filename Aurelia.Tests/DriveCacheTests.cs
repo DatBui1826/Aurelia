@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using Aurelia.App.Drive;
 using Xunit;
@@ -71,6 +73,173 @@ public sealed class DriveCacheTests : IDisposable
         Assert.True(File.Exists(firstPath));
         Assert.False(File.Exists(secondPath));
         Assert.Equal(_audio.Length * 2, cache.Measure().Bytes);
+    }
+
+    [Fact]
+    public async Task OfflineCopySurvivesReopeningAndCacheCleanupUntilUnpinned()
+    {
+        var track = Track("offline");
+        var cache = new DriveCache(CachePath);
+        using (await cache.GetAsync(track, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+        using (await DownloadAsync(cache, Track("temporary"))) { }
+
+        var reopened = new DriveCache(CachePath);
+        Assert.Equal(track, reopened.GetPinnedTrack(track));
+        Assert.Null(reopened.GetPinnedTrack(track with { AccountId = "other-account" }));
+        var remaining = reopened.Clear();
+        Assert.Equal(_audio.Length, remaining.Bytes);
+        Assert.Equal(_audio.Length, remaining.PinnedBytes);
+
+        reopened.Unpin(track);
+        Assert.Null(reopened.GetPinnedTrack(track));
+        Assert.Equal(0, reopened.Clear().Bytes);
+    }
+
+    [Fact]
+    public async Task PinsAnExistingCopyWithoutReplacingItAndProtectsItFromEviction()
+    {
+        var first = Track("first");
+        var second = Track("second");
+        var cache = new DriveCache(CachePath, maxBytes: _audio.Length * 2);
+        using (await DownloadAsync(cache, first)) { }
+        using (var retained = cache.TryPinExisting(first, CancellationToken.None))
+        {
+            Assert.NotNull(retained);
+        }
+        using (await DownloadAsync(cache, second)) { }
+        using (await DownloadAsync(cache, Track("third"))) { }
+
+        using var offline = cache.TryOpen(first);
+        Assert.NotNull(offline);
+        Assert.Null(cache.TryOpen(second));
+        Assert.Equal(_audio.Length, cache.Measure().PinnedBytes);
+    }
+
+    [Fact]
+    public async Task AFullCacheCannotEvictAnOfflineCopyToDownloadAnotherSong()
+    {
+        var cache = new DriveCache(CachePath, maxBytes: _audio.Length);
+        var saved = Track("offline");
+        using (await cache.GetAsync(saved, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+
+        await Assert.ThrowsAsync<DriveException>(() =>
+            cache.GetAsync(Track("new"), UnexpectedDownload, _progress, CancellationToken.None, keepOffline: true));
+
+        Assert.Equal(saved, cache.GetPinnedTrack(saved));
+        Assert.Equal(_audio.Length, cache.Measure().Bytes);
+    }
+
+    [Fact]
+    public async Task LeavesTemporaryCopiesIntactWhenPinnedBytesAlonePreventTheDownload()
+    {
+        var cache = new DriveCache(CachePath, maxBytes: _audio.Length * 2);
+        var pinned = Track("offline");
+        var temporary = Track("temporary");
+        using (await cache.GetAsync(pinned, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+        using (await DownloadAsync(cache, temporary)) { }
+
+        var tooLargeWithPins = Track("new") with { Size = _audio.Length + 1 };
+        await Assert.ThrowsAsync<DriveException>(() =>
+            cache.GetAsync(tooLargeWithPins, UnexpectedDownload, _progress, CancellationToken.None, keepOffline: true));
+
+        using var cached = cache.TryOpen(temporary);
+        Assert.NotNull(cached);
+    }
+
+    [Fact]
+    public async Task PinFollowsOnlyACompletedDownloadOfTheNewRevision()
+    {
+        var cache = new DriveCache(CachePath);
+        var previous = Track("offline");
+        var newest = previous with { Revision = "updated", Name = "Renamed.flac" };
+        using (await cache.GetAsync(previous, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+        using var cancel = new CancellationTokenSource();
+        var stop = new InlineProgress<double>(percent => { if (percent > 0) cancel.Cancel(); });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            cache.GetAsync(newest, RespondAsync, stop, cancel.Token));
+        Assert.Equal(previous, cache.GetPinnedTrack(newest));
+        Assert.Null(cache.TryOpen(newest));
+
+        using (await DownloadAsync(cache, newest)) { }
+        Assert.Equal(newest, cache.GetPinnedTrack(newest));
+        Assert.Equal(_audio.Length, cache.Clear().Bytes);
+        Assert.Null(cache.TryOpen(previous));
+    }
+
+    [Fact]
+    public async Task ReadingPinsInAnotherCacheInstanceDoesNotInterruptRevisionUpdates()
+    {
+        var first = Track("offline");
+        var cache = new DriveCache(CachePath);
+        using (await cache.GetAsync(first, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+        var reader = new DriveCache(CachePath);
+        using var done = new CancellationTokenSource();
+        var reading = Task.Run(async () =>
+        {
+            do
+            {
+                Assert.NotNull(reader.GetPinnedTrack(first));
+                await Task.Delay(2);
+            }
+            while (!done.IsCancellationRequested);
+        });
+
+        var current = first;
+        try
+        {
+            for (int revision = 1; revision <= 8; revision++)
+            {
+                current = first with { Revision = revision.ToString(CultureInfo.InvariantCulture) };
+                using var file = await DownloadAsync(cache, current);
+            }
+        }
+        finally
+        {
+            done.Cancel();
+            await reading;
+        }
+
+        Assert.Equal(current, reader.GetPinnedTrack(first));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AnOlderPinnedVersionRespectsTheRecordedOfflineAccessBlock(bool blocked, bool failAfterMetadata)
+    {
+        var saved = Track("offline");
+        var latest = saved with { Revision = "new-version" };
+        var cache = new DriveCache(CachePath);
+        using (await cache.GetAsync(saved, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+        var library = new DriveLibrary(LibraryPath);
+        library.Save([latest]);
+        library.SetOfflineBlocked(latest, blocked);
+        string credentials = Path.Combine(_directory.FullName, "test-oauth.json");
+        File.WriteAllText(credentials, """{"installed":{"client_id":"test-client"}}""");
+        var connection = new DriveConnectionStore(Path.Combine(_directory.FullName, "connection.bin"));
+        connection.Save(new DriveConnection("test-client", saved.AccountId, "test-refresh"));
+        using var http = new HttpClient(new OfflineHttp(failAfterMetadata ? latest : null));
+        var playback = new DrivePlayback(new DriveClient(credentials, connection, http), library, new DriveCache(CachePath));
+
+        int downloadStarts = 0;
+        Task<DrivePlayback.PreparedTrack> attempt = playback.PrepareAsync(latest,
+            _ => downloadStarts++, _progress, CancellationToken.None);
+        if (blocked)
+        {
+            await Assert.ThrowsAsync<DriveException>(() => attempt);
+            Assert.Equal(failAfterMetadata ? 1 : 0, downloadStarts);
+            return;
+        }
+
+        var result = await attempt;
+        using var file = result.File;
+        Assert.Equal(failAfterMetadata ? 1 : 0, downloadStarts);
+        Assert.True(result.Offline);
+        Assert.Equal(saved, result.Track);
+        Assert.Equal(_audio, File.ReadAllBytes(file.Path));
     }
 
     [Fact]
@@ -147,6 +316,31 @@ public sealed class DriveCacheTests : IDisposable
     }
 
     public void Dispose() => _directory.Delete(recursive: true);
+
+    private sealed class OfflineHttp(DriveTrack? availableMetadata) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (availableMetadata is { } track && request.RequestUri is { } uri)
+            {
+                if (uri.Host == "oauth2.googleapis.com")
+                {
+                    return Json(new { access_token = "test-token", expires_in = 3600 });
+                }
+
+                if (!uri.Query.Contains("alt=media", StringComparison.Ordinal))
+                {
+                    return Json(new { name = track.Name, size = track.Size.ToString(CultureInfo.InvariantCulture),
+                        version = track.Revision, capabilities = new { canDownload = true } });
+                }
+            }
+
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "No network in this test");
+        }
+
+        private static Task<HttpResponseMessage> Json(object data) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(data) });
+    }
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {

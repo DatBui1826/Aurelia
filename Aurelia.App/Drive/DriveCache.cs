@@ -4,9 +4,9 @@ using Aurelia.Audio;
 
 namespace Aurelia.App.Drive;
 
-internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 * 1024)
+internal sealed partial class DriveCache(string directory, long maxBytes = 1024L * 1024 * 1024)
 {
-    internal sealed record Usage(long Bytes, long Limit);
+    internal sealed record Usage(long Bytes, long Limit, long PinnedBytes = 0);
 
     internal sealed class CachedTrack(FileStream stream) : IDisposable
     {
@@ -15,7 +15,7 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
     }
 
     public async Task<CachedTrack> GetAsync(DriveTrack track, Func<CancellationToken, Task<HttpResponseMessage>> download,
-        IProgress<double> progress, CancellationToken cancellationToken)
+        IProgress<double> progress, CancellationToken cancellationToken, bool keepOffline = false)
     {
         if (track.Size > maxBytes)
         {
@@ -24,16 +24,17 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
 
         Directory.CreateDirectory(directory);
         using var cacheLock = LockCache();
+        keepOffline |= ReadPin(PinPath(track)) is not null;
         string path = TrackPath(track);
         if (TryOpen(track) is { } existing)
         {
-            return existing;
+            return FinishOpen(track, existing, keepOffline, cancellationToken);
         }
 
         DeleteIfPresent(path);
         ReserveSpace(track.Size);
         string partialPath = Path.ChangeExtension(path, ".part");
-        return await DriveRetry.RunAsync(async cancel =>
+        var file = await DriveRetry.RunAsync(async cancel =>
         {
             progress.Report(0);
             try
@@ -50,13 +51,13 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
                 DeleteIfPresent(partialPath);
             }
         }, cancellationToken).ConfigureAwait(false);
+        return FinishOpen(track, file, keepOffline, cancellationToken);
     }
 
     public CachedTrack? TryOpen(DriveTrack track)
     {
         string path = TrackPath(track);
-        var existing = new FileInfo(path);
-        if (!existing.Exists || existing.Length != track.Size)
+        if (!HasCachedCopy(track, path))
         {
             return null;
         }
@@ -71,14 +72,27 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
         }
     }
 
+    private static bool HasCachedCopy(DriveTrack track, string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists && info.Length == track.Size;
+    }
+
     public Usage Measure()
     {
         long used = 0;
+        long pinned = 0;
+        var protectedFiles = PinnedFiles();
         foreach (var file in CacheFiles())
         {
             try
             {
-                used += file.Length;
+                long size = file.Length;
+                used += size;
+                if (protectedFiles.Contains(file.Name))
+                {
+                    pinned += size;
+                }
             }
             catch (FileNotFoundException)
             {
@@ -86,7 +100,7 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
             }
         }
 
-        return new Usage(used, maxBytes);
+        return new Usage(used, maxBytes, pinned);
     }
 
     public Usage Clear()
@@ -97,9 +111,13 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
         }
 
         using var cacheLock = LockCache();
+        var protectedFiles = PinnedFiles();
         foreach (var file in CacheFiles())
         {
-            TryDeleteUnused(file);
+            if (!protectedFiles.Contains(file.Name))
+            {
+                TryDeleteUnused(file);
+            }
         }
 
         return Measure();
@@ -107,10 +125,11 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
 
     private string TrackPath(DriveTrack track)
     {
-        string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new[] { track.AccountId, track.FileId, track.Revision })));
-        return Path.Combine(directory, key + ".flac");
+        return Path.Combine(directory, CacheKey(track.AccountId, track.FileId, track.Revision) + ".flac");
     }
+
+    private static string CacheKey(params string[] parts) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)));
 
     private IEnumerable<FileInfo> CacheFiles() => Directory.Exists(directory)
         ? new DirectoryInfo(directory).EnumerateFiles().Where(file =>
@@ -193,7 +212,8 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
     }
 
     private static DriveException InterruptedDownload(Exception? cause = null) =>
-        new("Tải bài từ Google Drive bị gián đoạn. Hãy kiểm tra mạng rồi thử lại.", retryable: true, innerException: cause);
+        new("Tải bài từ Google Drive bị gián đoạn. Hãy kiểm tra mạng rồi thử lại.", retryable: true,
+            networkUnavailable: cause is not null, innerException: cause);
 
     private FileStream LockCache()
     {
@@ -216,12 +236,23 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
         }
 
         var cachedFiles = files.Where(file => file.Extension == ".flac").OrderBy(file => file.LastWriteTimeUtc).ToList();
+        var protectedFiles = PinnedFiles();
+        long available = maxBytes - bytes;
+        if (cachedFiles.Where(file => protectedFiles.Contains(file.Name)).Sum(file => file.Length) > available)
+        {
+            throw CacheIsFull();
+        }
         long used = cachedFiles.Sum(file => file.Length);
         foreach (var file in cachedFiles)
         {
-            if (used <= maxBytes - bytes)
+            if (used <= available)
             {
                 break;
+            }
+
+            if (protectedFiles.Contains(file.Name))
+            {
+                continue;
             }
 
             long size = file.Length;
@@ -231,11 +262,14 @@ internal sealed class DriveCache(string directory, long maxBytes = 1024L * 1024 
             }
         }
 
-        if (used > maxBytes - bytes)
+        if (used > available)
         {
-            throw new DriveException("Bộ nhớ đệm đang đầy. Hãy đóng bài đang dùng rồi thử lại.");
+            throw CacheIsFull();
         }
     }
+
+    private static DriveException CacheIsFull() =>
+        new("Bộ nhớ đệm đang đầy. Hãy bỏ giữ ngoại tuyến một bài hoặc đóng bài đang dùng rồi thử lại.");
 
     private static bool TryDeleteUnused(FileInfo file)
     {
