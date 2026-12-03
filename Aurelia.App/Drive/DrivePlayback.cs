@@ -2,7 +2,7 @@ namespace Aurelia.App.Drive;
 
 internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, DriveCache cache)
 {
-    internal sealed record PreparedTrack(DriveTrack Track, DriveCache.CachedTrack File, bool Offline);
+    internal sealed record PreparedTrack(DriveTrack Track, DriveCache.CachedTrack File, bool Offline, AudioFileTags? Tags);
 
     public async Task<PreparedTrack> PrepareAsync(DriveTrack selected, Action<DriveTrack> onDownloadStarting,
         IProgress<double> progress, CancellationToken cancellationToken, bool keepOffline = false)
@@ -28,13 +28,13 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
             try
             {
                 library.SetOfflineBlocked(current, blocked: false);
-                return new PreparedTrack(current, file, Offline: false);
             }
             catch
             {
                 file.Dispose();
                 throw;
             }
+            return WithAudioTags(current, file, offline: false, cancellationToken);
         }
         catch (DriveException exception) when (exception.NetworkUnavailable)
         {
@@ -60,13 +60,26 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
     {
         if (Open(track) is { } current)
         {
-            return new PreparedTrack(track, current, Offline: true);
+            return WithAudioTags(track, current, offline: true, cancellationToken);
         }
 
         return cache.GetPinnedTrack(track) is { } pinned && Open(pinned) is { } file
-            ? new PreparedTrack(pinned, file, Offline: true) : null;
+            ? WithAudioTags(pinned, file, offline: true, cancellationToken) : null;
 
         DriveCache.CachedTrack? Open(DriveTrack candidate) => keepOffline
             ? cache.TryPinExisting(candidate, cancellationToken) : cache.TryOpen(candidate);
+    }
+
+    private PreparedTrack WithAudioTags(DriveTrack track, DriveCache.CachedTrack file, bool offline, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return new PreparedTrack(track, file, offline, library.IndexAudioTags(track, file.Path, cancellationToken));
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
     }
 }

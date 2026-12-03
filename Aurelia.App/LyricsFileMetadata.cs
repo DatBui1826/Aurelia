@@ -17,19 +17,17 @@ internal readonly partial record struct LyricsFileMetadata(LyricsQuery? Query, E
         try
         {
             using var audio = TagLib.File.Create(audioPath, TagLib.ReadStyle.None);
-            var tags = audio.Tag;
-            string artists = string.Join(", ", tags.Performers.Where(value => !string.IsNullOrWhiteSpace(value))).Trim();
-            string? title = string.IsNullOrWhiteSpace(tags.Title) ? fallback?.Title : tags.Title.Trim();
-            string? artist = artists.Length == 0 ? fallback?.Artist : artists;
+            var tags = AudioFileTags.FromTag(audio.Tag);
+            string? title = tags.Title ?? fallback?.Title;
+            string? artist = tags.Artist ?? fallback?.Artist;
             var query = title is not null && artist is not null
-                ? new LyricsQuery(title, artist, string.IsNullOrWhiteSpace(tags.Album) ? null : tags.Album.Trim())
+                ? new LyricsQuery(title, artist, tags.Album)
                 : fallback;
             var embedded = audio is TagLib.Flac.File && audio.GetTag(TagLib.TagTypes.Xiph, false) is XiphComment comment
                 ? ReadEmbedded(comment) : null;
             return new LyricsFileMetadata(query, embedded);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                           TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
+        catch (Exception exception) when (AudioFileTags.IsReadError(exception))
         {
             return new LyricsFileMetadata(fallback, null);
         }

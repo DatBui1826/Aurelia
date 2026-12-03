@@ -7,6 +7,7 @@
 5. Thêm hai FLAC ngắn từ cùng tài khoản, bật **Phát liên tiếp**, chọn bài đầu và bấm **Phát bài đã chọn**. Bài thứ hai phải bắt đầu sau khi bài đầu kết thúc. Thử tạm dừng bài đầu và kiểm tra hàng đợi đứng yên. Thử hủy lượt tải bài thứ hai và kiểm tra Aurelia giữ bài đầu. Sau khi nghe hết bài cuối, danh sách dừng.
 6. Chọn một FLAC chưa tải rồi bấm **Giữ ngoại tuyến**. Kiểm tra bài tải xong và nút đổi thành **Bỏ giữ ngoại tuyến**. Đóng và mở lại, kiểm tra dung lượng đã giữ trong **Bộ nhớ đệm**, dọn bộ nhớ đệm nếu có bài tải tạm khác, rồi thử phát bản đã giữ khi mất mạng. Bấm **Bỏ giữ ngoại tuyến**, mở bài khác và dọn lại để kiểm tra bản tải cũ có thể được xóa.
 7. Tìm một tên file tiếng Việt bằng từ khóa không dấu, rồi bật **Chỉ bài đã giữ ngoại tuyến**. Kiểm tra danh sách có thể trống, việc bỏ giữ loại bài khỏi bộ lọc và xóa từ khóa hiện lại các bài phù hợp. Thử phát liên tiếp từ danh sách đã lọc rồi đổi bộ lọc lúc bài đầu đang phát. Bài tiếp theo phải theo danh sách lúc bấm phát.
+8. Chuẩn bị một FLAC có tên file khác với tiêu đề trong tag. Thêm vào thư viện, phát hoặc giữ ngoại tuyến rồi tìm riêng theo tiêu đề, nghệ sĩ, album và tên file. Mở lại ứng dụng và thử lại tìm kiếm với kết nối ngoại tuyến.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 

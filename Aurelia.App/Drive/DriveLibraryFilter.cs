@@ -3,16 +3,16 @@ using System.Text;
 
 namespace Aurelia.App.Drive;
 
-internal sealed class DriveLibraryFilter(IReadOnlyList<DriveTrack> tracks)
+internal sealed class DriveLibraryFilter(IReadOnlyList<DriveLibraryEntry> tracks)
 {
-    private readonly (DriveTrack Track, string NameKey)[] _entries = tracks
-        .Select(track => (track, SearchKey(track.Name))).ToArray();
+    private readonly (DriveLibraryEntry Row, string SearchText)[] _entries = tracks
+        .Select(row => (row, SearchKey(row.Tags is null ? row.FileName : $"{row.FileName} {row.Label}"))).ToArray();
 
     public int Count => tracks.Count;
 
-    public DriveTrack? Find(DriveTrackId id) => tracks.FirstOrDefault(track => track.Id == id);
+    public DriveLibraryEntry? Find(DriveTrackId id) => tracks.FirstOrDefault(row => row.Track.Id == id);
 
-    public IReadOnlyList<DriveTrack> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null)
+    public IReadOnlyList<DriveLibraryEntry> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null)
     {
         string[] terms = SearchKey(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (terms.Length == 0 && pinned is null)
@@ -20,9 +20,9 @@ internal sealed class DriveLibraryFilter(IReadOnlyList<DriveTrack> tracks)
             return tracks;
         }
 
-        return _entries.Where(entry => (pinned is null || pinned.Contains(entry.Track.Id)) &&
-            terms.All(term => entry.NameKey.Contains(term, StringComparison.Ordinal)))
-            .Select(entry => entry.Track).ToArray();
+        return _entries.Where(entry => (pinned is null || pinned.Contains(entry.Row.Track.Id)) &&
+            terms.All(term => entry.SearchText.Contains(term, StringComparison.Ordinal)))
+            .Select(entry => entry.Row).ToArray();
     }
 
     private static string SearchKey(string text)

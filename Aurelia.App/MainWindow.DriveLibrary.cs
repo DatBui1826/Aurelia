@@ -106,7 +106,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        DriveTrackId? previousId = (DriveTracks.SelectedItem as DriveTrack)?.Id;
+        DriveTrackId? previousId = SelectedDriveTrack?.Id;
         bool onlyPinned = DrivePinnedOnlyCheck.IsChecked == true;
         string query = DriveSearchBox.Text;
         var visible = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null);
@@ -119,8 +119,8 @@ public sealed partial class MainWindow
             EmptyLibrary.Visibility = visible.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
             EmptyLibrary.Text = _driveLibrary.Count == 0 ? "Chưa có bài từ Google Drive." :
                 onlyPinned && string.IsNullOrWhiteSpace(query) ? "Chưa có bài đã giữ ngoại tuyến." : "Không tìm thấy bài phù hợp.";
-            DriveTracks.SelectedItem = visible.FirstOrDefault(track => track.Id == selectedId) ??
-                visible.FirstOrDefault(track => track.Id == previousId) ??
+            DriveTracks.SelectedItem = visible.FirstOrDefault(row => row.Track.Id == selectedId) ??
+                visible.FirstOrDefault(row => row.Track.Id == previousId) ??
                 (_loadingDriveTrack is null ? visible.FirstOrDefault() : null);
         }
         finally

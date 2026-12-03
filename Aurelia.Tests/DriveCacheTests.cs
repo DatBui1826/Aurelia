@@ -29,7 +29,7 @@ public sealed class DriveCacheTests : IDisposable
             path = downloaded.Path;
         }
 
-        var saved = Assert.Single(new DriveLibrary(LibraryPath).List());
+        var saved = Assert.Single(new DriveLibrary(LibraryPath).List()).Track;
         Assert.Equal(track, saved);
         var reopened = new DriveCache(CachePath);
         using var online = await reopened.GetAsync(saved, UnexpectedDownload, _progress, CancellationToken.None);

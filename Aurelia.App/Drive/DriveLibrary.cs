@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 
 namespace Aurelia.App.Drive;
@@ -9,23 +10,105 @@ internal sealed record DriveTrack(string AccountId, string FileId, string Name, 
     internal DriveTrackId Id => new(AccountId, FileId);
 }
 
+internal sealed record DriveLibraryEntry(DriveTrack Track, AudioFileTags? Tags = null)
+{
+    public string Label => string.Join(" · ", new[] { Tags?.Title ?? Track.Name, Tags?.Artist, Tags?.Album }.OfType<string>());
+    public string FileName => Track.Name;
+    public string Details => Tags is null ? FileName : $"{Label}\nFile gốc · {FileName}";
+}
+
 internal sealed class DriveLibrary(string path)
 {
-    public IReadOnlyList<DriveTrack> List()
+    public IReadOnlyList<DriveLibraryEntry> List()
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT account_id, file_id, name, size, revision, md5 FROM tracks ORDER BY name COLLATE NOCASE, account_id, file_id";
+        command.CommandText = """
+            SELECT t.account_id, t.file_id, t.name, t.size, t.revision, t.md5, a.title, a.artist, a.album
+            FROM tracks AS t LEFT JOIN drive_audio_tags AS a
+                ON a.account_id = t.account_id AND a.file_id = t.file_id AND a.revision = t.revision
+            ORDER BY t.name COLLATE NOCASE, t.account_id, t.file_id
+            """;
         using var reader = command.ExecuteReader();
-        var tracks = new List<DriveTrack>();
+        var tracks = new List<DriveLibraryEntry>();
         while (reader.Read())
         {
-            tracks.Add(new DriveTrack(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3),
-                reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5)));
+            var track = new DriveTrack(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3),
+                reader.GetString(4), ReadText(reader, 5));
+            tracks.Add(new DriveLibraryEntry(track, ReadTags(reader, 6)));
         }
 
         return tracks;
     }
+
+    public AudioFileTags? IndexAudioTags(DriveTrack track, string audioPath, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.Parameters.AddWithValue("$account", track.AccountId);
+            command.Parameters.AddWithValue("$file", track.FileId);
+            command.Parameters.AddWithValue("$revision", track.Revision);
+            command.CommandText = """
+                SELECT a.revision, a.title, a.artist, a.album
+                FROM tracks AS t LEFT JOIN drive_audio_tags AS a
+                    ON a.account_id = t.account_id AND a.file_id = t.file_id AND a.revision = t.revision
+                WHERE t.account_id = $account AND t.file_id = $file AND t.revision = $revision
+                """;
+            using (var reader = command.ExecuteReader())
+            {
+                if (!reader.Read())
+                {
+                    return null;
+                }
+                if (!reader.IsDBNull(0))
+                {
+                    return ReadTags(reader, 1);
+                }
+            }
+
+            using var audio = TagLib.File.Create(audioPath, TagLib.ReadStyle.None);
+            var raw = AudioFileTags.FromTag(audio.Tag);
+            var tags = new AudioFileTags(BoundedTag(raw.Title), BoundedTag(raw.Artist), BoundedTag(raw.Album));
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
+            command.Parameters.AddWithValue("$title", (object?)tags.Title ?? DBNull.Value);
+            command.Parameters.AddWithValue("$artist", (object?)tags.Artist ?? DBNull.Value);
+            command.Parameters.AddWithValue("$album", (object?)tags.Album ?? DBNull.Value);
+            command.CommandText = """
+                INSERT INTO drive_audio_tags (account_id, file_id, revision, title, artist, album)
+                SELECT $account, $file, $revision, $title, $artist, $album FROM tracks
+                WHERE account_id = $account AND file_id = $file AND revision = $revision
+                ON CONFLICT (account_id, file_id) DO UPDATE SET revision = excluded.revision,
+                    title = excluded.title, artist = excluded.artist, album = excluded.album
+                WHERE drive_audio_tags.revision <> excluded.revision
+                """;
+            return command.ExecuteNonQuery() > 0 && !tags.IsEmpty ? tags : null;
+        }
+        catch (Exception exception) when (exception is SqliteException || AudioFileTags.IsReadError(exception))
+        {
+            Debug.WriteLine(exception);
+            return null;
+        }
+    }
+
+    private static string? ReadText(SqliteDataReader reader, int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
+
+    private static AudioFileTags? ReadTags(SqliteDataReader reader, int start)
+    {
+        var tags = new AudioFileTags(ReadText(reader, start), ReadText(reader, start + 1), ReadText(reader, start + 2));
+        return tags.IsEmpty ? null : tags;
+    }
+
+    private static string? BoundedTag(string? value) => value is { Length: <= 512 } ? value : null;
 
     public void Save(IEnumerable<DriveTrack> tracks)
     {
@@ -109,6 +192,11 @@ internal sealed class DriveLibrary(string path)
                 );
                 CREATE TABLE IF NOT EXISTS drive_offline_blocks (
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL,
+                    PRIMARY KEY (account_id, file_id)
+                );
+                CREATE TABLE IF NOT EXISTS drive_audio_tags (
+                    account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,
+                    title TEXT, artist TEXT, album TEXT,
                     PRIMARY KEY (account_id, file_id)
                 );
                 """;

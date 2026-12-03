@@ -1,9 +1,11 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Aurelia.App;
 using Aurelia.App.Drive;
 using Aurelia.Audio;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace Aurelia.Tests;
@@ -100,6 +102,55 @@ public sealed class LyricsFileMetadataTests
     }
 
     [Fact]
+    public void IndexesActualFlacTagsAndFindsThemAfterReopeningAnExistingLibrary()
+    {
+        var directory = Directory.CreateTempSubdirectory("Aurelia.LibraryTags.");
+        try
+        {
+            string database = Path.Combine(directory.FullName, "library.db");
+            var track = new DriveTrack("account-a", "shared-id", "download-042.flac", 100, "rev-a", null);
+            using (var legacy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString()))
+            {
+                legacy.Open();
+                using var command = legacy.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE tracks (account_id TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL,
+                    size INTEGER NOT NULL, revision TEXT NOT NULL, md5 TEXT, PRIMARY KEY (account_id, file_id));
+                    INSERT INTO tracks VALUES ('account-a', 'shared-id', 'download-042.flac', 100, 'rev-a', NULL);
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var library = new DriveLibrary(database);
+            var initial = Assert.Single(library.List());
+            Assert.Equal(track, initial.Track);
+            Assert.Equal(track.Name, initial.Label);
+            WithFlac(["TITLE=Đêm Trắng", "ARTIST=Hai Mùa", "ARTIST=Hạ Vũ", "ALBUM=Thành Phố"], path =>
+                Assert.NotNull(library.IndexAudioTags(track, path)));
+
+            var reopened = new DriveLibrary(database);
+            var otherAccount = track with { AccountId = "account-b" };
+            reopened.Save([otherAccount]);
+            var filter = new DriveLibraryFilter(reopened.List());
+            var found = Assert.Single(filter.Apply("dem trang vu thanh pho"));
+            Assert.Equal(track, found.Track);
+            Assert.Equal("Đêm Trắng · Hai Mùa, Hạ Vũ · Thành Phố", found.Label);
+            Assert.Equal(found.Tags, reopened.IndexAudioTags(track, Path.Combine(directory.FullName, "missing.flac")));
+            Assert.Equal(2, filter.Apply("download-042").Count);
+
+            var current = track with { Revision = "rev-b" };
+            reopened.Save([current]);
+            WithFlac(["TITLE=Đêm Trắng"], path => Assert.Null(reopened.IndexAudioTags(track, path)));
+            Assert.Empty(new DriveLibraryFilter(reopened.List()).Apply("dem trang"));
+            Assert.Equal(track.Name, new DriveLibraryFilter(reopened.List()).Find(track.Id)?.Label);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void UsesTheFileNameWhenTheTagsCannotBeRead()
     {
         string missingPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.flac");
@@ -108,6 +159,31 @@ public sealed class LyricsFileMetadataTests
 
         Assert.Null(metadata.Embedded);
         Assert.Equal(new LyricsQuery("Bài thử", "Ca sĩ"), metadata.Query);
+    }
+
+    [Fact]
+    public void MalformedFlacCommentDoesNotBlockMetadataFallback()
+    {
+        var directory = Directory.CreateTempSubdirectory("Aurelia.BadTags.");
+        try
+        {
+            byte[] bytes = CreateFlac([]);
+            // Declare one comment without appending its length or payload.
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(bytes.Length - sizeof(int)), 1);
+            string path = Path.Combine(directory.FullName, "bad-comment.flac");
+            File.WriteAllBytes(path, bytes);
+            var track = new DriveTrack("account", "file", "Bài thử - Ca sĩ.flac", bytes.Length, "rev", null);
+            var library = new DriveLibrary(Path.Combine(directory.FullName, "library.db"));
+            library.Save([track]);
+
+            Assert.Null(library.IndexAudioTags(track, path));
+            Assert.Equal(track.Name, Assert.Single(library.List()).Label);
+            Assert.Equal(new LyricsQuery("Bài thử", "Ca sĩ"), LyricsFileMetadata.Read(path, track.Name).Query);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]

@@ -11,7 +11,7 @@ public sealed partial class MainWindow
 
     private async void DriveOfflineClicked(object sender, RoutedEventArgs args)
     {
-        if (DriveTracks.SelectedItem is not DriveTrack selected || _selectedTrackPinned is not { } isPinned)
+        if (SelectedDriveTrack is not { } selected || _selectedTrackPinned is not { } isPinned)
         {
             return;
         }
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
         int version = ++_pinReadVersion;
         _selectedTrackPinned = null;
         UpdateDriveControls();
-        if (DriveTracks.SelectedItem is not DriveTrack selected)
+        if (SelectedDriveTrack is not { } selected)
         {
             return;
         }

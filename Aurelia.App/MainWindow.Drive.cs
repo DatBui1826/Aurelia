@@ -20,6 +20,7 @@ public sealed partial class MainWindow
     private DrivePlaybackQueue? _driveQueue;
     private DriveCache.CachedTrack? _playingCacheFile;
     private string? _playingDriveName;
+    private DriveTrack? SelectedDriveTrack => (DriveTracks.SelectedItem as DriveLibraryEntry)?.Track;
 
     private async Task InitializeDriveAsync()
     {
@@ -77,13 +78,13 @@ public sealed partial class MainWindow
 
     private async void PlayDriveClicked(object sender, RoutedEventArgs args)
     {
-        if (DriveTracks.SelectedItem is not DriveTrack selected)
+        if (SelectedDriveTrack is not { } selected)
         {
             return;
         }
 
         var queue = DriveQueueCheck.IsChecked == true
-            ? new DrivePlaybackQueue(DriveTracks.Items.OfType<DriveTrack>(), selected) : null;
+            ? new DrivePlaybackQueue(DriveTracks.Items.OfType<DriveLibraryEntry>().Select(row => row.Track), selected) : null;
         _driveQueue = null;
         if (await PlayDriveTrackAsync(selected))
         {
@@ -101,18 +102,17 @@ public sealed partial class MainWindow
             return;
         }
 
-        var selected = _driveLibrary.Find(next.Id);
-        if (selected is null)
+        if (_driveLibrary.Find(next.Id) is not { } row)
         {
             _driveQueue = null;
             return;
         }
 
-        if (DriveTracks.Items.Contains(selected))
+        if (DriveTracks.Items.Contains(row))
         {
-            DriveTracks.SelectedItem = selected;
+            DriveTracks.SelectedItem = row;
         }
-        if (!await PlayDriveTrackAsync(selected, output))
+        if (!await PlayDriveTrackAsync(row.Track, output))
         {
             _driveQueue = null;
         }
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
             try
             {
                 var playback = new DrivePlayback(_drive, _library, _cache);
-                var (track, file, offline) = await Task.Run(() => playback.PrepareAsync(selected, current =>
+                var (track, file, offline, tags) = await Task.Run(() => playback.PrepareAsync(selected, current =>
                 {
                     status.Report($"Đang chuẩn bị {current.Name}…");
                     prefetch = StartLyricsPrefetch(current, lyricsKey, cancellationToken);
@@ -144,7 +144,7 @@ public sealed partial class MainWindow
                 cancellationToken.ThrowIfCancellationRequested();
                 _loadingDriveTrack = null;
                 UpdateDriveControls();
-                if (track != selected)
+                if (track != selected || tags != _driveLibrary.Find(track.Id)?.Tags)
                 {
                     await RefreshLibraryAsync(track);
                 }
@@ -364,7 +364,7 @@ public sealed partial class MainWindow
 
         bool ready = !_closing && !_libraryLoading && !_busy && _driveCancellation is null;
         DriveButton.IsEnabled = ready;
-        PlayDriveButton.IsEnabled = ready && DriveTracks.SelectedItem is DriveTrack;
+        PlayDriveButton.IsEnabled = ready && SelectedDriveTrack is not null;
         DriveOfflineButton.Content = _selectedTrackPinned == true ? "Bỏ giữ ngoại tuyến" : "Giữ ngoại tuyến";
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
@@ -384,7 +384,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (_loadingDriveTrack is not null && !Equals(_loadingDriveTrack, DriveTracks.SelectedItem))
+        if (_loadingDriveTrack is { } loading && SelectedDriveTrack?.Id != loading.Id)
         {
             _driveCancellation?.Cancel();
         }

@@ -24,8 +24,8 @@
                 <ProgressBar x:Name="DriveProgress" Visibility="Collapsed"
                     AutomationProperties.Name="Tiến độ tải bài từ Google Drive" />
                 <TextBlock Text="Thư viện Google Drive" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <TextBox x:Name="DriveSearchBox" PlaceholderText="Tìm theo tên file" IsEnabled="False"
-                    AutomationProperties.Name="Tìm bài theo tên file" TextChanged="DriveSearchChanged" />
+                <TextBox x:Name="DriveSearchBox" PlaceholderText="Tìm bài, nghệ sĩ, album hoặc tên file" IsEnabled="False"
+                    AutomationProperties.Name="Tìm bài, nghệ sĩ, album hoặc tên file" TextChanged="DriveSearchChanged" />
                 <CheckBox x:Name="DrivePinnedOnlyCheck" Content="Chỉ bài đã giữ ngoại tuyến" IsEnabled="False"
                     Checked="DrivePinnedFilterChanged" Unchecked="DrivePinnedFilterChanged" />
                 <TextBlock x:Name="EmptyLibrary" Text="Chưa có bài từ Google Drive." TextWrapping="Wrap"
@@ -34,7 +34,7 @@
                     SelectionChanged="DriveSelectionChanged" AutomationProperties.Name="Bài hát từ Google Drive">
                     <ListView.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Details}" />
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>

@@ -27,6 +27,7 @@
     <Compile Include="../Aurelia.App/Drive/DriveRetry.cs" Link="Drive/DriveRetry.cs" />
     <Compile Include="../Aurelia.App/Drive/PickerCallback.cs" Link="Drive/PickerCallback.cs" />
     <Compile Include="../Aurelia.App/LyricsFileMetadata.cs" Link="LyricsFileMetadata.cs" />
+    <Compile Include="../Aurelia.App/AudioFileTags.cs" Link="AudioFileTags.cs" />
     <Compile Include="../Aurelia.App/LyricsStore.cs" Link="LyricsStore.cs" />
     <Compile Include="../Aurelia.App/EqPresetStore.cs" Link="EqPresetStore.cs" />
     <Compile Include="../Aurelia.App/EqualizerSelection.cs" Link="EqualizerSelection.cs" />
