@@ -24,9 +24,12 @@ internal sealed class DriveLibrary(string path)
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT t.account_id, t.file_id, t.name, t.size, t.revision, t.md5, a.title, a.artist, a.album
+            SELECT t.account_id, t.file_id, t.name, t.size, t.revision, t.md5,
+                a.title, a.artist, a.album, b.album_artist, b.disc_number, b.track_number
             FROM tracks AS t LEFT JOIN drive_audio_tags AS a
                 ON a.account_id = t.account_id AND a.file_id = t.file_id AND a.revision = t.revision
+            LEFT JOIN drive_album_tags AS b
+                ON b.account_id = a.account_id AND b.file_id = a.file_id AND b.revision = a.revision
             ORDER BY t.name COLLATE NOCASE, t.account_id, t.file_id
             """;
         using var reader = command.ExecuteReader();
@@ -56,9 +59,11 @@ internal sealed class DriveLibrary(string path)
             command.Parameters.AddWithValue("$file", track.FileId);
             command.Parameters.AddWithValue("$revision", track.Revision);
             command.CommandText = """
-                SELECT a.revision, a.title, a.artist, a.album
+                SELECT b.revision, a.title, a.artist, a.album, b.album_artist, b.disc_number, b.track_number
                 FROM tracks AS t LEFT JOIN drive_audio_tags AS a
                     ON a.account_id = t.account_id AND a.file_id = t.file_id AND a.revision = t.revision
+                LEFT JOIN drive_album_tags AS b
+                    ON b.account_id = a.account_id AND b.file_id = a.file_id AND b.revision = a.revision
                 WHERE t.account_id = $account AND t.file_id = $file AND t.revision = $revision
                 """;
             using (var reader = command.ExecuteReader())
@@ -75,23 +80,42 @@ internal sealed class DriveLibrary(string path)
 
             using var audio = TagLib.File.Create(audioPath, TagLib.ReadStyle.None);
             var raw = AudioFileTags.FromTag(audio.Tag);
-            var tags = new AudioFileTags(BoundedTag(raw.Title), BoundedTag(raw.Artist), BoundedTag(raw.Album));
+            var tags = raw with
+            {
+                Title = BoundedTag(raw.Title), Artist = BoundedTag(raw.Artist), Album = BoundedTag(raw.Album),
+                AlbumArtist = BoundedTag(raw.AlbumArtist)
+            };
             if (cancellationToken.IsCancellationRequested)
             {
                 return null;
             }
+            using var transaction = connection.BeginTransaction();
+            command.Transaction = transaction;
             command.Parameters.AddWithValue("$title", (object?)tags.Title ?? DBNull.Value);
             command.Parameters.AddWithValue("$artist", (object?)tags.Artist ?? DBNull.Value);
             command.Parameters.AddWithValue("$album", (object?)tags.Album ?? DBNull.Value);
+            command.Parameters.AddWithValue("$albumArtist", (object?)tags.AlbumArtist ?? DBNull.Value);
+            command.Parameters.AddWithValue("$disc", (long)tags.DiscNumber);
+            command.Parameters.AddWithValue("$track", (long)tags.TrackNumber);
             command.CommandText = """
                 INSERT INTO drive_audio_tags (account_id, file_id, revision, title, artist, album)
                 SELECT $account, $file, $revision, $title, $artist, $album FROM tracks
                 WHERE account_id = $account AND file_id = $file AND revision = $revision
                 ON CONFLICT (account_id, file_id) DO UPDATE SET revision = excluded.revision,
-                    title = excluded.title, artist = excluded.artist, album = excluded.album
-                WHERE drive_audio_tags.revision <> excluded.revision
+                    title = excluded.title, artist = excluded.artist, album = excluded.album;
+                INSERT INTO drive_album_tags (account_id, file_id, revision, album_artist, disc_number, track_number)
+                SELECT $account, $file, $revision, $albumArtist, $disc, $track FROM tracks
+                WHERE account_id = $account AND file_id = $file AND revision = $revision
+                ON CONFLICT (account_id, file_id) DO UPDATE SET revision = excluded.revision,
+                    album_artist = excluded.album_artist, disc_number = excluded.disc_number, track_number = excluded.track_number;
                 """;
-            return command.ExecuteNonQuery() > 0 && !tags.IsEmpty ? tags : null;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
+            int written = command.ExecuteNonQuery();
+            transaction.Commit();
+            return written > 0 && !tags.IsEmpty ? tags : null;
         }
         catch (Exception exception) when (exception is SqliteException || AudioFileTags.IsReadError(exception))
         {
@@ -104,9 +128,12 @@ internal sealed class DriveLibrary(string path)
 
     private static AudioFileTags? ReadTags(SqliteDataReader reader, int start)
     {
-        var tags = new AudioFileTags(ReadText(reader, start), ReadText(reader, start + 1), ReadText(reader, start + 2));
+        var tags = new AudioFileTags(ReadText(reader, start), ReadText(reader, start + 1), ReadText(reader, start + 2),
+            ReadText(reader, start + 3), ReadNumber(reader, start + 4), ReadNumber(reader, start + 5));
         return tags.IsEmpty ? null : tags;
     }
+
+    private static uint ReadNumber(SqliteDataReader reader, int column) => reader.IsDBNull(column) ? 0 : (uint)reader.GetInt64(column);
 
     private static string? BoundedTag(string? value) => value is { Length: <= 512 } ? value : null;
 
@@ -197,6 +224,11 @@ internal sealed class DriveLibrary(string path)
                 CREATE TABLE IF NOT EXISTS drive_audio_tags (
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,
                     title TEXT, artist TEXT, album TEXT,
+                    PRIMARY KEY (account_id, file_id)
+                );
+                CREATE TABLE IF NOT EXISTS drive_album_tags (
+                    account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,
+                    album_artist TEXT, disc_number INTEGER NOT NULL, track_number INTEGER NOT NULL,
                     PRIMARY KEY (account_id, file_id)
                 );
                 """;

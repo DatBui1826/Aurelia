@@ -368,6 +368,7 @@ public sealed partial class MainWindow
         DriveOfflineButton.Content = _selectedTrackPinned == true ? "Bỏ giữ ngoại tuyến" : "Giữ ngoại tuyến";
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
+        DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
         DrivePinnedOnlyCheck.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;
         DriveQueueCheck.IsEnabled = ready && (DriveTracks.Items.Count > 0 || DriveQueueCheck.IsChecked == true);
         ReconnectDriveButton.IsEnabled = ready;

@@ -25,7 +25,7 @@ public sealed partial class MainWindow
         {
             SetPinnedDriveTracks(pinned);
         }
-        ApplyDriveLibraryFilter(select?.Id);
+        ApplyDriveLibraryFilter(select?.Id, refreshAlbums: true);
     }
 
     private IReadOnlySet<DriveTrackId>? ReadPinnedDriveTracks()
@@ -41,6 +41,8 @@ public sealed partial class MainWindow
     }
 
     private void DriveSearchChanged(object sender, TextChangedEventArgs args) => ApplyDriveLibraryFilter();
+
+    private void DriveAlbumChanged(object sender, SelectionChangedEventArgs args) => ApplyDriveLibraryFilter(selectFirst: true);
 
     private async void DrivePinnedFilterChanged(object sender, RoutedEventArgs args)
     {
@@ -99,29 +101,40 @@ public sealed partial class MainWindow
         }
     }
 
-    private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null)
+    private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshAlbums = false, bool selectFirst = false)
     {
-        if (_closing || DriveSearchBox is null || DrivePinnedOnlyCheck is null || DriveTracks is null)
+        if (_closing || _applyingDriveFilter || DriveSearchBox is null || DriveAlbumFilterBox is null ||
+            DrivePinnedOnlyCheck is null || DriveTracks is null)
         {
             return;
         }
 
-        DriveTrackId? previousId = SelectedDriveTrack?.Id;
+        DriveTrackId? previousId = selectFirst ? null : SelectedDriveTrack?.Id;
         bool onlyPinned = DrivePinnedOnlyCheck.IsChecked == true;
         string query = DriveSearchBox.Text;
-        var visible = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null);
 
         _applyingDriveFilter = true;
         try
         {
+            DriveAlbumId? album = (DriveAlbumFilterBox.SelectedItem as DriveAlbum)?.Id;
+            if (refreshAlbums)
+            {
+                DriveAlbum[] albums = [new(null, "Tất cả album"), .. _driveLibrary.Albums];
+                var selectedAlbum = albums.FirstOrDefault(option => option.Id == album) ?? albums[0];
+                DriveAlbumFilterBox.ItemsSource = albums;
+                DriveAlbumFilterBox.SelectedItem = selectedAlbum;
+                album = selectedAlbum.Id;
+            }
+            var visible = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null, album);
             DriveTracks.ItemsSource = visible;
             DriveTracks.Visibility = visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyLibrary.Visibility = visible.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
             EmptyLibrary.Text = _driveLibrary.Count == 0 ? "Chưa có bài từ Google Drive." :
-                onlyPinned && string.IsNullOrWhiteSpace(query) ? "Chưa có bài đã giữ ngoại tuyến." : "Không tìm thấy bài phù hợp.";
+                onlyPinned && string.IsNullOrWhiteSpace(query) && album is null ? "Chưa có bài đã giữ ngoại tuyến." :
+                "Không tìm thấy bài phù hợp.";
             DriveTracks.SelectedItem = visible.FirstOrDefault(row => row.Track.Id == selectedId) ??
                 visible.FirstOrDefault(row => row.Track.Id == previousId) ??
-                (_loadingDriveTrack is null ? visible.FirstOrDefault() : null);
+                (selectFirst || _loadingDriveTrack is null ? visible.FirstOrDefault() : null);
         }
         finally
         {

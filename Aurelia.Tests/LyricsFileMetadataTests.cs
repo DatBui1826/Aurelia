@@ -151,6 +151,48 @@ public sealed class LyricsFileMetadataTests
     }
 
     [Fact]
+    public void UpdatesLegacyAlbumTagsForTheSameRevisionAndKeepsTheUpgradeAfterReopening()
+    {
+        var directory = Directory.CreateTempSubdirectory("Aurelia.AlbumTags.");
+        try
+        {
+            string database = Path.Combine(directory.FullName, "library.db");
+            var track = new DriveTrack("account", "file", "audio.flac", 100, "rev-a", null);
+            using (var legacy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString()))
+            {
+                legacy.Open();
+                using var command = legacy.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE tracks (account_id TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL,
+                        size INTEGER NOT NULL, revision TEXT NOT NULL, md5 TEXT, PRIMARY KEY (account_id, file_id));
+                    CREATE TABLE drive_audio_tags (account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,
+                        title TEXT, artist TEXT, album TEXT, PRIMARY KEY (account_id, file_id));
+                    INSERT INTO tracks VALUES ('account', 'file', 'audio.flac', 100, 'rev-a', NULL);
+                    INSERT INTO drive_audio_tags VALUES ('account', 'file', 'rev-a', 'Bài thử', 'Ca sĩ', 'Album');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var library = new DriveLibrary(database);
+            Assert.Equal("Album", Assert.Single(library.List()).Tags?.Album);
+            WithFlac(["TITLE=Bài thử", "ARTIST=Ca sĩ", "ALBUM=Album", "ALBUMARTIST=Nhiều nghệ sĩ", "DISCNUMBER=2/3", "TRACKNUMBER=10/12"],
+                path => Assert.NotNull(library.IndexAudioTags(track, path)));
+
+            var reopened = new DriveLibrary(database);
+            var expected = new AudioFileTags("Bài thử", "Ca sĩ", "Album", "Nhiều nghệ sĩ", 2, 10);
+            Assert.Equal(expected, Assert.Single(reopened.List()).Tags);
+            Assert.Equal(expected, reopened.IndexAudioTags(track, Path.Combine(directory.FullName, "missing.flac")));
+
+            reopened.Save([track with { Revision = "rev-b" }]);
+            Assert.Null(Assert.Single(reopened.List()).Tags);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void UsesTheFileNameWhenTheTagsCannotBeRead()
     {
         string missingPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.flac");

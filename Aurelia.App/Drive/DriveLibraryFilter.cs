@@ -3,41 +3,70 @@ using System.Text;
 
 namespace Aurelia.App.Drive;
 
-internal sealed class DriveLibraryFilter(IReadOnlyList<DriveLibraryEntry> tracks)
+internal readonly record struct DriveAlbumId(string AccountId, string Title, string Artist);
+
+internal sealed record DriveAlbum(DriveAlbumId? Id, string Label);
+
+internal sealed class DriveLibraryFilter
 {
-    private readonly (DriveLibraryEntry Row, string SearchText)[] _entries = tracks
-        .Select(row => (row, SearchKey(row.Tags is null ? row.FileName : $"{row.FileName} {row.Label}"))).ToArray();
+    private readonly IReadOnlyList<DriveLibraryEntry> _tracks;
+    private readonly (DriveLibraryEntry Row, string SearchText, DriveAlbumId? Album)[] _entries;
 
-    public int Count => tracks.Count;
+    public DriveLibraryFilter(IReadOnlyList<DriveLibraryEntry> tracks)
+    {
+        _tracks = tracks;
+        _entries = tracks.Select(row => (row, SearchKey(row.Tags is null ? row.FileName :
+            $"{row.FileName} {row.Label} {row.Tags.AlbumArtist}"), AlbumId(row))).ToArray();
+        Albums = _entries.Where(entry => entry.Album.HasValue)
+            .Select(entry => (Id: entry.Album!.Value, Tags: entry.Row.Tags!))
+            .DistinctBy(entry => entry.Id)
+            .GroupBy(entry => (entry.Id.Title, entry.Id.Artist))
+            .SelectMany(group => group.OrderBy(entry => entry.Id.AccountId, StringComparer.Ordinal)
+                .Select((entry, index) => new DriveAlbum(entry.Id, AlbumLabel(entry.Tags, group.Count() > 1 ? index + 1 : null))))
+            .OrderBy(album => album.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
 
-    public DriveLibraryEntry? Find(DriveTrackId id) => tracks.FirstOrDefault(row => row.Track.Id == id);
+    public int Count => _tracks.Count;
+    public IReadOnlyList<DriveAlbum> Albums { get; }
 
-    public IReadOnlyList<DriveLibraryEntry> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null)
+    public DriveLibraryEntry? Find(DriveTrackId id) => _tracks.FirstOrDefault(row => row.Track.Id == id);
+
+    public IReadOnlyList<DriveLibraryEntry> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null, DriveAlbumId? album = null)
     {
         string[] terms = SearchKey(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (terms.Length == 0 && pinned is null)
+        if (terms.Length == 0 && pinned is null && album is null)
         {
-            return tracks;
+            return _tracks;
         }
 
-        return _entries.Where(entry => (pinned is null || pinned.Contains(entry.Row.Track.Id)) &&
-            terms.All(term => entry.SearchText.Contains(term, StringComparison.Ordinal)))
-            .Select(entry => entry.Row).ToArray();
+        var rows = _entries.Where(entry => (album is null || album == entry.Album) &&
+            (pinned is null || pinned.Contains(entry.Row.Track.Id)) &&
+            terms.All(term => entry.SearchText.Contains(term, StringComparison.Ordinal))).Select(entry => entry.Row);
+        if (album is not null)
+        {
+            // OrderBy is stable, so tracks without numbers and ties keep their filename order.
+            rows = rows.OrderBy(row => row.Tags!.TrackNumber == 0)
+                .ThenBy(row => row.Tags!.TrackNumber == 0 ? 1U : Math.Max(1U, row.Tags.DiscNumber))
+                .ThenBy(row => row.Tags!.TrackNumber);
+        }
+        return rows.ToArray();
+    }
+
+    private static DriveAlbumId? AlbumId(DriveLibraryEntry row) => row.Tags is { Album: { } album } tags
+        ? new DriveAlbumId(row.Track.AccountId, AlbumKey(album), AlbumKey(tags.AlbumArtist ?? tags.Artist ?? "")) : null;
+
+    private static string AlbumKey(string value) => Normalize(value, NormalizationForm.FormC).ToUpperInvariant();
+
+    private static string AlbumLabel(AudioFileTags tags, int? accountNumber)
+    {
+        string? artist = tags.AlbumArtist ?? tags.Artist;
+        string label = artist is null ? tags.Album! : $"{tags.Album} · {artist}";
+        return accountNumber is null ? label : $"{label} · Tài khoản Drive {accountNumber}";
     }
 
     private static string SearchKey(string text)
     {
-        string decomposed;
-        try
-        {
-            decomposed = text.Normalize(NormalizationForm.FormD);
-        }
-        catch (ArgumentException)
-        {
-            // A search edit can contain a partial UTF-16 surrogate. Rune enumeration tolerates it.
-            decomposed = text;
-        }
-
+        string decomposed = Normalize(text, NormalizationForm.FormD);
         var key = new StringBuilder(decomposed.Length);
         foreach (Rune rune in decomposed.EnumerateRunes())
         {
@@ -57,5 +86,18 @@ internal sealed class DriveLibraryFilter(IReadOnlyList<DriveLibraryEntry> tracks
             }
         }
         return key.ToString();
+    }
+
+    private static string Normalize(string text, NormalizationForm form)
+    {
+        try
+        {
+            return text.Normalize(form);
+        }
+        catch (ArgumentException)
+        {
+            // File tags or incomplete search input can contain code points that cannot be normalized.
+            return text;
+        }
     }
 }
