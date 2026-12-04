@@ -40,12 +40,15 @@
                 <Grid x:Name="DriveFolderOfflineSummary" Visibility="Collapsed" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="DriveFolderOfflineButton" Content="Giữ thư mục ngoại tuyến"
                         IsEnabled="False" Click="DriveFolderOfflineClicked"
                         ToolTipService.ToolTip="Giữ các bài Aurelia đã đọc trong thư mục này, gồm cả các bài đang ẩn bởi bộ lọc." />
-                    <TextBlock x:Name="DriveFolderOfflineCount" Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center"
+                    <Button x:Name="DriveFolderUnpinButton" Grid.Column="1" Content="Bỏ giữ thư mục"
+                        Visibility="Collapsed" IsEnabled="False" Click="DriveFolderUnpinClicked" />
+                    <TextBlock x:Name="DriveFolderOfflineCount" Grid.Column="2" TextWrapping="Wrap" VerticalAlignment="Center"
                         AutomationProperties.LiveSetting="Polite" />
                 </Grid>
                 <Grid ColumnSpacing="8">

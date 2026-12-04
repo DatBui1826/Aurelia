@@ -60,6 +60,53 @@ public sealed partial class MainWindow
         });
     }
 
+    private async void DriveFolderUnpinClicked(object sender, RoutedEventArgs args)
+    {
+        if (SelectedDriveFolder is not { Id: not null } folder)
+        {
+            return;
+        }
+
+        await RunDriveOfflineGroupAsync("Đang kiểm tra các bài đã giữ trong thư mục…", async (_, cancellationToken) =>
+        {
+            var pins = await Task.Run(_cache.ListPinnedTrackIds, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var tracks = folder.GetPinnedTracks(pins).ToArray();
+            if (tracks.Length == 0)
+            {
+                return (InfoBarSeverity.Informational, "Thư mục này chưa có bài đã giữ ngoại tuyến.");
+            }
+            if (_closing || Content.XamlRoot is not { } root)
+            {
+                return (InfoBarSeverity.Informational, "Đã hủy thao tác bỏ giữ thư mục.");
+            }
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                Title = "Bỏ giữ thư mục ngoại tuyến?",
+                Content = new TextBlock
+                {
+                    Text = $"Bỏ giữ {tracks.Length} bài trong “{folder.Label}”, kể cả các bài đang ẩn bởi bộ lọc. " +
+                        "Các bài vẫn nằm trong thư viện. Nếu các bài này xuất hiện ở album hoặc thư mục khác, trạng thái ngoại tuyến của chúng cũng đổi ở đó. " +
+                        "Bộ nhớ đệm có thể dọn các bản tải khi cần chỗ.",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                PrimaryButtonText = "Bỏ giữ",
+                CloseButtonText = "Hủy",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return (InfoBarSeverity.Informational, "Đã hủy thao tác bỏ giữ thư mục.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Run(() => _cache.Unpin(tracks, cancellationToken), cancellationToken);
+            return (InfoBarSeverity.Success, $"Đã bỏ giữ ngoại tuyến {tracks.Length} bài trong “{folder.Label}”. Các bản tải có thể được dọn trong Bộ nhớ đệm.");
+        });
+    }
+
     private Task RunDriveOfflineGroupAsync(string initialStatus,
         Func<IProgress<string>, CancellationToken, Task<(InfoBarSeverity Severity, string Message)>> change,
         bool saving = false) =>
@@ -97,14 +144,17 @@ public sealed partial class MainWindow
         {
             DriveFolderOfflineSummary.Visibility = Visibility.Collapsed;
             DriveFolderOfflineButton.IsEnabled = false;
+            DriveFolderUnpinButton.IsEnabled = false;
             return;
         }
 
         DriveFolderOfflineSummary.Visibility = Visibility.Visible;
         DriveFolderOfflineButton.IsEnabled = ready && folder.Tracks.Count > 0;
-        DriveFolderOfflineCount.Text = _pinnedDriveTracks is { } pins
-            ? $"Đã giữ ngoại tuyến {folder.Tracks.Count(track => pins.Contains(track.Id))}/{folder.Tracks.Count} bài"
-            : "Chưa đọc được trạng thái ngoại tuyến của thư mục.";
+        int? saved = _pinnedDriveTracks is { } pins ? folder.GetPinnedTracks(pins).Count() : null;
+        DriveFolderOfflineCount.Text = saved is { } count ? $"Đã giữ ngoại tuyến {count}/{folder.Tracks.Count} bài" :
+            "Chưa đọc được trạng thái ngoại tuyến của thư mục.";
+        DriveFolderUnpinButton.Visibility = saved is > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DriveFolderUnpinButton.IsEnabled = ready && saved is > 0;
     }
 
     private void UpdateDriveAlbumOfflineControls(bool ready)

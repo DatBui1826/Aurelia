@@ -6,7 +6,11 @@ namespace Aurelia.App.Drive;
 internal readonly record struct DriveAlbumId(string AccountId, string Title, string Artist);
 
 internal sealed record DriveAlbum(DriveAlbumId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
-internal sealed record DriveFolderOption(DriveFolderId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
+internal sealed record DriveFolderOption(DriveFolderId? Id, string Label, IReadOnlyList<DriveTrack> Tracks)
+{
+    public IEnumerable<DriveTrack> GetPinnedTracks(IReadOnlySet<DriveTrackId> pins) =>
+        Tracks.Where(track => pins.Contains(track.Id));
+}
 
 internal sealed class DriveLibraryFilter
 {

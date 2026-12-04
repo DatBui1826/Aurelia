@@ -52,6 +52,41 @@ public sealed class DriveCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingFolderPinsUsesTheConfirmedMembershipRegardlessOfFilters()
+    {
+        var visible = Track("visible");
+        var hidden = Track("hidden");
+        var addedLater = Track("added-later");
+        var outside = Track("outside");
+        var otherAccount = hidden with { AccountId = "other-account" };
+        var folderId = new DriveFolderId(visible.AccountId, "folder");
+        var library = new DriveLibraryFilter([new(visible), new(hidden), new(addedLater), new(outside), new(otherAccount)],
+            [new(folderId, "Thư mục", new HashSet<DriveTrackId> { visible.Id, hidden.Id, addedLater.Id }),
+                new(new(otherAccount.AccountId, folderId.FolderId), "Thư mục", new HashSet<DriveTrackId> { otherAccount.Id })]);
+        var folder = Assert.Single(library.Folders, option => option.Id == folderId);
+        var cache = new DriveCache(CachePath);
+        foreach (var track in new[] { visible, hidden, outside, otherAccount })
+        {
+            using var copy = await cache.GetAsync(track, RespondAsync, _progress, CancellationToken.None, keepOffline: true);
+        }
+
+        var pins = cache.ListPinnedTrackIds();
+        Assert.Equal(visible, Assert.Single(library.Apply("visible", pins, folder: folderId)).Track);
+        var confirmed = folder.GetPinnedTracks(pins).ToArray();
+        Assert.Equal(new[] { visible, hidden }, confirmed);
+        using (await cache.GetAsync(addedLater, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+        cache.Unpin(confirmed, CancellationToken.None);
+
+        var reopened = new DriveCache(CachePath);
+        var remaining = reopened.ListPinnedTrackIds();
+        Assert.True(remaining.SetEquals([addedLater.Id, outside.Id, otherAccount.Id]));
+        Assert.Equal(addedLater, Assert.Single(library.Apply("", remaining, folder: folderId)).Track);
+        Assert.Equal(3, library.Apply("", folder: folderId).Count);
+        Assert.Equal(5 * _audio.Length, reopened.Measure().Bytes);
+        Assert.Equal(3 * _audio.Length, reopened.Clear().Bytes);
+    }
+
+    [Fact]
     public async Task CancellingAlbumUnpinBeforeItStartsKeepsTheCopiesPinned()
     {
         var track = Track("saved");
