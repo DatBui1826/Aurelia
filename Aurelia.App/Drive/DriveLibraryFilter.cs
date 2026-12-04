@@ -6,8 +6,10 @@ namespace Aurelia.App.Drive;
 internal readonly record struct DriveAlbumId(string AccountId, string Title, string Artist);
 
 internal sealed record DriveAlbum(DriveAlbumId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
-internal sealed record DriveFolderOption(DriveFolderId? Id, string Label, IReadOnlyList<DriveTrack> Tracks)
+internal sealed record DriveFolderOption(DriveFolderId? Id, string Label, IReadOnlyList<DriveTrack> Tracks, bool HasAccessWarning = false)
 {
+    public string DisplayLabel => HasAccessWarning ? $"{Label} · Không đọc được" : Label;
+
     public IEnumerable<DriveTrack> GetPinnedTracks(IReadOnlySet<DriveTrackId> pins) =>
         Tracks.Where(track => pins.Contains(track.Id));
 }
@@ -45,7 +47,8 @@ internal sealed class DriveLibraryFilter
                 .Select((folder, index) => new DriveFolderOption(folder.Id,
                     group.Count() == 1 ? folder.Name : $"{folder.Name} · {folder.Id.FolderId} ({index + 1})",
                     folder.Tracks.Where(tracksById.ContainsKey).Select(id => tracksById[id])
-                        .OrderBy(row => row.Index).Select(row => row.Track).ToArray())))
+                        .OrderBy(row => row.Index).Select(row => row.Track).ToArray(),
+                    folder.HasAccessWarning)))
             .OrderBy(folder => folder.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 

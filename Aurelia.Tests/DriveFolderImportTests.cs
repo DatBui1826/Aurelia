@@ -405,7 +405,13 @@ public sealed class DriveFolderImportTests : IDisposable
         Assert.Equal(clock.UtcNow, saved.LastUnavailableCheckUtc);
         Assert.Equal(originalScan, saved.LastSuccessfulScanUtc);
         Assert.Null(Assert.Single(reopened.ListFolders("other")).LastUnavailableCheckUtc);
-        Assert.Equal(track.Id, Assert.Single(Assert.Single(reopened.ReadContents().Folders, item => item.Id.AccountId == accountId).Tracks));
+        var (tracks, folders) = reopened.ReadContents();
+        var libraryFilter = new DriveLibraryFilter(tracks, folders);
+        var unavailableOption = Assert.Single(libraryFilter.Folders, option => option.Id?.AccountId == accountId);
+        Assert.Equal($"{unavailableOption.Label} · Không đọc được", unavailableOption.DisplayLabel);
+        Assert.Equal(track.Id, Assert.Single(libraryFilter.Apply("", folder: unavailableOption.Id)).Track.Id);
+        var otherOption = Assert.Single(libraryFilter.Folders, option => option.Id?.AccountId == "other");
+        Assert.Equal(otherOption.Label, otherOption.DisplayLabel);
 
         clock.UtcNow = originalScan.AddHours(2);
         online = false;
@@ -422,6 +428,9 @@ public sealed class DriveFolderImportTests : IDisposable
         var recovered = Assert.Single(new DriveLibrary(database).ListFolders(accountId));
         Assert.Null(recovered.LastUnavailableCheckUtc);
         Assert.Equal(clock.UtcNow, recovered.LastSuccessfulScanUtc);
+        (tracks, folders) = reopened.ReadContents();
+        var recoveredOption = Assert.Single(new DriveLibraryFilter(tracks, folders).Folders, option => option.Id == unavailableOption.Id);
+        Assert.Equal(recoveredOption.Label, recoveredOption.DisplayLabel);
     }
 
     [Theory]

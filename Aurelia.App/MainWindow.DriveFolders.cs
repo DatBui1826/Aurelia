@@ -164,7 +164,7 @@ public sealed partial class MainWindow
         var result = await _drive.RefreshFoldersAsync(accountId, folders, status, cancellationToken);
         var changes = await Task.Run(() => _library.SaveFolderRefresh(result.Folders, cancellationToken, result.UnavailableFolders),
             cancellationToken);
-        if (changes.Checked > 0 && !_closing)
+        if ((changes.Checked > 0 || changes.Unavailable > 0) && !_closing)
         {
             CancelDriveButton.IsEnabled = false;
             await RefreshLibraryAsync();

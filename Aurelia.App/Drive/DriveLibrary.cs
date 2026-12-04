@@ -13,7 +13,7 @@ internal sealed record DriveFolder(string AccountId, string FolderId, string Nam
     public Uri? BrowserUri => DriveItemId.GetFolderBrowserUri(FolderId);
 }
 internal sealed record DriveFolderListing(DriveFolder Folder, IReadOnlyList<DriveTrack> Tracks);
-internal sealed record DriveFolderMembership(DriveFolderId Id, string Name, IReadOnlySet<DriveTrackId> Tracks);
+internal sealed record DriveFolderMembership(DriveFolderId Id, string Name, IReadOnlySet<DriveTrackId> Tracks, bool HasAccessWarning);
 
 internal sealed record DriveTrack(string AccountId, string FileId, string Name, long Size, string Revision, string? Md5)
 {
@@ -128,11 +128,11 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT f.account_id, f.folder_id, f.name, m.file_id FROM drive_folders AS f
+            SELECT f.account_id, f.folder_id, f.name, m.file_id, f.last_unavailable_check_ms IS NOT NULL FROM drive_folders AS f
             LEFT JOIN drive_folder_tracks AS m
                 ON m.account_id = f.account_id AND m.folder_id = f.folder_id AND m.tracking_id = f.tracking_id
             """;
-        var folders = new Dictionary<DriveFolderId, (string Name, HashSet<DriveTrackId> Tracks)>();
+        var folders = new Dictionary<DriveFolderId, (string Name, HashSet<DriveTrackId> Tracks, bool HasAccessWarning)>();
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
@@ -140,7 +140,7 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
                 var id = new DriveFolderId(reader.GetString(0), reader.GetString(1));
                 if (!folders.TryGetValue(id, out var folder))
                 {
-                    folder = (reader.GetString(2), []);
+                    folder = (reader.GetString(2), [], reader.GetBoolean(4));
                     folders.Add(id, folder);
                 }
                 if (!reader.IsDBNull(3))
@@ -150,7 +150,8 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
             }
         }
         transaction.Commit();
-        return (tracks, folders.Select(pair => new DriveFolderMembership(pair.Key, pair.Value.Name, pair.Value.Tracks)).ToArray());
+        return (tracks, folders.Select(pair => new DriveFolderMembership(pair.Key, pair.Value.Name, pair.Value.Tracks,
+            pair.Value.HasAccessWarning)).ToArray());
     }
 
     private static IReadOnlyList<DriveLibraryEntry> ReadTracks(SqliteConnection connection, SqliteTransaction? transaction = null)

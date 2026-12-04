@@ -137,6 +137,8 @@ Chọn **Tự cập nhật khi mở Aurelia…** trong cùng menu để bật m�
 
 Chọn thư mục trong **Tất cả thư mục** để xem các bài Aurelia đã đọc được ở lần nhập hoặc cập nhật thành công gần nhất. Bộ lọc dùng được sau khi mở lại ứng dụng, kể cả khi ngoại tuyến, và có thể kết hợp với ô tìm kiếm, album và bộ lọc ngoại tuyến. Với thư mục đã ghi nhớ từ bản cũ, bấm **Cập nhật thư mục** một lần để nạp danh sách bài. Nếu bài được chuyển ra khỏi thư mục, lượt cập nhật sẽ gỡ bài khỏi bộ lọc thư mục đó. Bài vẫn có trong chế độ **Tất cả thư mục**.
 
+Nếu thư mục có cảnh báo đã lưu, tên trong bộ lọc thư viện hiện thêm **Không đọc được**. Bạn vẫn có thể chọn thư mục để xem danh sách bài đã lưu. Dấu cảnh báo biến mất khi cập nhật thành công.
+
 Dùng ô tìm kiếm trong thư viện để tìm theo tên file, tiêu đề, nghệ sĩ hoặc album, kể cả khi mất mạng. Bạn có thể gõ tiếng Việt có dấu hoặc không dấu. Aurelia đọc và lưu tag khi chuẩn bị một FLAC để phát hoặc giữ ngoại tuyến. Bài chưa có tag vẫn hiện theo tên file. Di chuột lên một dòng để xem tên file gốc. Bật **Chỉ bài đã giữ ngoại tuyến** để thu hẹp danh sách và kết hợp với ô tìm kiếm.
 
 Mở danh sách **Tất cả album** để chọn một album từ tag đã lưu. Aurelia nhóm theo tên album và nghệ sĩ album trong cùng tài khoản Drive. Nếu thiếu nghệ sĩ album, ứng dụng dùng nghệ sĩ của bài. Bài có số track được xếp trước theo đĩa và số track. Bài thiếu số track xếp sau theo tên file. Có thể dùng ô tìm kiếm, bộ lọc ngoại tuyến và **Phát liên tiếp** ngay trong album. Với bài từng được lưu tag ở bản cũ, Aurelia bổ sung các tag mới ở lần chuẩn bị phát hoặc giữ ngoại tuyến tiếp theo.

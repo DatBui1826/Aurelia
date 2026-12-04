@@ -61,8 +61,9 @@ public sealed class DriveCacheTests : IDisposable
         var otherAccount = hidden with { AccountId = "other-account" };
         var folderId = new DriveFolderId(visible.AccountId, "folder");
         var library = new DriveLibraryFilter([new(visible), new(hidden), new(addedLater), new(outside), new(otherAccount)],
-            [new(folderId, "Thư mục", new HashSet<DriveTrackId> { visible.Id, hidden.Id, addedLater.Id }),
-                new(new(otherAccount.AccountId, folderId.FolderId), "Thư mục", new HashSet<DriveTrackId> { otherAccount.Id })]);
+            [new(folderId, "Thư mục", new HashSet<DriveTrackId> { visible.Id, hidden.Id, addedLater.Id }, HasAccessWarning: true),
+                new(new(otherAccount.AccountId, folderId.FolderId), "Thư mục", new HashSet<DriveTrackId> { otherAccount.Id },
+                    HasAccessWarning: false)]);
         var folder = Assert.Single(library.Folders, option => option.Id == folderId);
         var cache = new DriveCache(CachePath);
         foreach (var track in new[] { visible, hidden, outside, otherAccount })
@@ -380,8 +381,9 @@ public sealed class DriveCacheTests : IDisposable
         var standalone = Track("03-standalone");
         var folderId = new DriveFolderId(first.AccountId, "folder");
         var filter = new DriveLibraryFilter([new(first, new(null, "Ca sĩ", "Album thử")), new(otherAccount), new(second), new(standalone)],
-            [new(folderId, "Thư mục", new HashSet<DriveTrackId> { second.Id, first.Id }),
-                new(new(otherAccount.AccountId, folderId.FolderId), "Thư mục", new HashSet<DriveTrackId> { otherAccount.Id })]);
+            [new(folderId, "Thư mục", new HashSet<DriveTrackId> { second.Id, first.Id }, HasAccessWarning: true),
+                new(new(otherAccount.AccountId, folderId.FolderId), "Thư mục", new HashSet<DriveTrackId> { otherAccount.Id },
+                    HasAccessWarning: false)]);
         var folder = Assert.Single(filter.Folders, option => option.Id == folderId);
         var album = Assert.Single(filter.Albums);
         var cache = new DriveCache(CachePath);
