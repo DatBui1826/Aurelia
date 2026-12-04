@@ -11,7 +11,7 @@ namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
-    private enum FolderAction { Cancel, RefreshAll, RefreshSelected, RetryUnavailable, Forget }
+    private enum FolderAction { Cancel, Refresh, RetryUnavailable, Forget }
 
     private async void RefreshDriveFoldersClicked(SplitButton sender, SplitButtonClickEventArgs args)
     {
@@ -43,7 +43,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var (action, selected) = await ShowDriveFoldersAsync(root, snapshot.Folders, startWithWarnings);
+        var (action, targets) = await ShowDriveFoldersAsync(root, snapshot.Folders, startWithWarnings);
         if (action == FolderAction.Cancel || _closing)
         {
             return;
@@ -67,21 +67,18 @@ public sealed partial class MainWindow
                 ShowDriveStatus(InfoBarSeverity.Warning, "Tài khoản Drive đã đổi. Hãy mở lại Quản lý thư mục.");
                 return;
             }
-            if (action == FolderAction.Forget && selected is not null)
+            if (action == FolderAction.Forget)
             {
+                var selected = targets[0];
                 bool removed = await Task.Run(() => _library.ForgetFolder(selected, cancellationToken), cancellationToken);
                 await RefreshLibraryAsync();
                 ShowDriveStatus(InfoBarSeverity.Informational, removed ? $"Đã bỏ theo dõi thư mục {selected.Name}." :
                     "Danh sách theo dõi đã thay đổi. Hãy mở lại Quản lý thư mục.");
                 return;
             }
-            IReadOnlyList<DriveFolder> folders = action switch
-            {
-                FolderAction.RefreshSelected when selected is not null => [selected],
-                FolderAction.RetryUnavailable => await Task.Run(() => _library.ListFoldersToRetry(snapshot.AccountId, snapshot.Folders),
-                    cancellationToken),
-                _ => snapshot.Folders
-            };
+            var folders = action == FolderAction.RetryUnavailable
+                ? await Task.Run(() => _library.ListFoldersToRetry(snapshot.AccountId, targets), cancellationToken)
+                : targets;
             if (folders.Count == 0)
             {
                 ShowDriveStatus(InfoBarSeverity.Informational, "Các thư mục có cảnh báo trong danh sách vừa mở đã đọc được hoặc đã đổi trạng thái theo dõi.");
@@ -190,7 +187,7 @@ public sealed partial class MainWindow
         ShowDriveStatus(changes.Checked == folders.Count ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message, actionButton);
     }
 
-    private static async Task<(FolderAction Action, DriveFolder? Folder)> ShowDriveFoldersAsync(XamlRoot root,
+    private static async Task<(FolderAction Action, IReadOnlyList<DriveFolder> Targets)> ShowDriveFoldersAsync(XamlRoot root,
         IReadOnlyList<DriveFolder> folders, bool startWithWarnings)
     {
         var list = new ListView { MaxHeight = 260, SelectionMode = ListViewSelectionMode.Single };
@@ -237,6 +234,8 @@ public sealed partial class MainWindow
         filters.Children.Add(warningsOnly);
         var emptySearch = new TextBlock { Text = "Không tìm thấy thư mục phù hợp.", Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(emptySearch, AutomationLiveSetting.Polite);
+        var retryFiltered = new Button { Visibility = Visibility.Collapsed };
+        IReadOnlyList<DriveFolder> filteredWarnings = [];
         void ApplyFolderFilters()
         {
             bool onlyWarnings = warningsOnly.IsChecked == true;
@@ -254,6 +253,10 @@ public sealed partial class MainWindow
                 ? "Không tìm thấy thư mục có cảnh báo phù hợp."
                 : "Không tìm thấy thư mục phù hợp.";
             emptySearch.Visibility = matches.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+            filteredWarnings = onlyWarnings ? matches : matches.Where(folder => folder.LastUnavailableCheckUtc is not null).ToArray();
+            retryFiltered.Content = $"Thử lại cảnh báo đã lọc ({filteredWarnings.Count})";
+            retryFiltered.Visibility = filteredWarnings.Count > 0 && filteredWarnings.Count < unavailableCount
+                ? Visibility.Visible : Visibility.Collapsed;
         }
         search.TextChanged += (_, _) => ApplyFolderFilters();
         warningsOnly.Checked += (_, _) => ApplyFolderFilters();
@@ -321,7 +324,7 @@ public sealed partial class MainWindow
             dialog.Hide();
         };
 
-        bool retryingUnavailable = false;
+        IReadOnlyList<DriveFolder>? warningsToRetry = null;
         if (unavailableCount > 0)
         {
             body.Children.Add(new TextBlock { Text = "Với thư mục không đọc được, hãy kiểm tra quyền truy cập hoặc chọn lại qua Thêm từ Google Drive.",
@@ -329,21 +332,29 @@ public sealed partial class MainWindow
             var retry = new Button { Content = $"Thử lại thư mục có cảnh báo ({unavailableCount})" };
             retry.Click += (_, _) =>
             {
-                retryingUnavailable = true;
+                warningsToRetry = folders;
                 dialog.Hide();
             };
-            body.Children.Add(retry);
+            retryFiltered.Click += (_, _) =>
+            {
+                warningsToRetry = filteredWarnings;
+                dialog.Hide();
+            };
+            var retryActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            retryActions.Children.Add(retry);
+            retryActions.Children.Add(retryFiltered);
+            body.Children.Add(retryActions);
         }
         var result = await dialog.ShowAsync();
-        if (retryingUnavailable)
+        if (warningsToRetry is not null)
         {
-            return (FolderAction.RetryUnavailable, null);
+            return (FolderAction.RetryUnavailable, warningsToRetry);
         }
-        return folderToForget is not null ? (FolderAction.Forget, folderToForget) : result switch
+        return folderToForget is not null ? (FolderAction.Forget, [folderToForget]) : result switch
         {
-            ContentDialogResult.Primary => (FolderAction.RefreshAll, null),
-            ContentDialogResult.Secondary when SelectedFolder() is { } selected => (FolderAction.RefreshSelected, selected),
-            _ => (FolderAction.Cancel, null)
+            ContentDialogResult.Primary => (FolderAction.Refresh, folders),
+            ContentDialogResult.Secondary when SelectedFolder() is { } selected => (FolderAction.Refresh, [selected]),
+            _ => (FolderAction.Cancel, [])
         };
     }
 

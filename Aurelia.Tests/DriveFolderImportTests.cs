@@ -74,6 +74,10 @@ public sealed class DriveFolderImportTests : IDisposable
         Assert.Equal(new[] { recovered.FolderId, denied.FolderId }.Order(), toRetry.Select(folder => folder.FolderId).Order());
         Assert.All(toRetry, folder => Assert.Equal(accountId, folder.AccountId));
         Assert.Empty(reopened.ListFoldersToRetry(otherAccount.AccountId, snapshot));
+        var filteredWarnings = DriveLibraryFilter.SearchFolders(snapshot, denied.FolderId, onlyWarnings: true);
+        Assert.Equal(denied.FolderId, Assert.Single(reopened.ListFoldersToRetry(accountId, filteredWarnings)).FolderId);
+        var filteredStaleWarnings = DriveLibraryFilter.SearchFolders(snapshot, replaced.FolderId, onlyWarnings: true);
+        Assert.Empty(reopened.ListFoldersToRetry(accountId, filteredStaleWarnings));
         var requested = new List<string>();
         using var http = new HttpClient(new DriveHttp(uri =>
         {

@@ -125,6 +125,8 @@ Bấm **Xem cảnh báo** trên thông báo sau lượt cập nhật để mở 
 
 Khi có cảnh báo, bấm **Thử lại thư mục có cảnh báo** trong **Quản lý thư mục** để kiểm tra lại nhóm đó. Aurelia bỏ qua thư mục đã đọc được hoặc đã đổi trạng thái theo dõi kể từ khi mở hộp thoại. Sau lượt thử, mở lại **Quản lý thư mục** để xem mục nào vẫn cần kiểm tra quyền.
 
+Khi ô tìm kiếm thu hẹp danh sách cảnh báo, bấm **Thử lại cảnh báo đã lọc** để chỉ kiểm tra các thư mục có cảnh báo đang hiện. Số trên mỗi nút cho biết phạm vi của lượt thử.
+
 Chọn một thư mục trong **Quản lý thư mục** rồi bấm **Mở trên Google Drive** để kiểm tra thư mục bằng tài khoản đang dùng trong trình duyệt. Hộp quản lý vẫn mở để bạn cập nhật lại khi quay về. Nếu Drive yêu cầu khóa truy cập dành cho thư mục chia sẻ qua liên kết, hãy dùng liên kết gốc người sở hữu đã gửi.
 
 Bấm **Sao chép liên kết** để dán địa chỉ của thư mục đã chọn vào hồ sơ trình duyệt đang dùng đúng tài khoản Google. Nút này sao chép cùng địa chỉ với **Mở trên Google Drive**.
