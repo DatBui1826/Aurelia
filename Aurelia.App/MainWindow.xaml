@@ -37,6 +37,16 @@
                     <Button x:Name="DriveAlbumOfflineButton" Grid.Column="1" Content="Giữ album ngoại tuyến"
                         Visibility="Collapsed" IsEnabled="False" Click="DriveAlbumOfflineClicked" />
                 </Grid>
+                <Grid x:Name="DriveAlbumOfflineSummary" Visibility="Collapsed" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="DriveAlbumOfflineCount" TextWrapping="Wrap" VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite" />
+                    <Button x:Name="DriveAlbumUnpinButton" Grid.Column="1" Content="Bỏ giữ album"
+                        Visibility="Collapsed" IsEnabled="False" Click="DriveAlbumUnpinClicked" />
+                </Grid>
                 <CheckBox x:Name="DrivePinnedOnlyCheck" Content="Chỉ bài đã giữ ngoại tuyến" IsEnabled="False"
                     Checked="DrivePinnedFilterChanged" Unchecked="DrivePinnedFilterChanged" />
                 <TextBlock x:Name="EmptyLibrary" Text="Chưa có bài từ Google Drive." TextWrapping="Wrap"

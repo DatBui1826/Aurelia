@@ -93,10 +93,12 @@ public sealed class DriveLibraryFilterTests
         var unnumberedSecond = new DriveLibraryEntry(Track("account-a", "extra-b", "B.flac"), new(null, "Ca sĩ", "Album"));
         DriveLibraryEntry[] input = [discTwo, trackTen, trackTwo, unnumberedFirst, unnumberedSecond];
         var filter = new DriveLibraryFilter(input);
-        var visible = filter.Apply("", album: Assert.Single(filter.Albums).Id);
+        var album = Assert.Single(filter.Albums);
+        var visible = filter.Apply("", album: album.Id);
 
         Assert.Equal(input, filter.Apply(""));
         Assert.Equal(new[] { trackTwo, trackTen, discTwo, unnumberedFirst, unnumberedSecond }, visible);
+        Assert.Equal(visible.Select(row => row.Track), album.Tracks);
         var queue = new DrivePlaybackQueue(visible.Select(row => row.Track), trackTwo.Track);
         var completed = new PlaybackSnapshot(TimeSpan.FromSeconds(8), false, null) { ReachedEnd = true };
         Assert.Equal(trackTen.Track, queue.TakeNext(completed));

@@ -376,8 +376,7 @@ public sealed partial class MainWindow
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
         DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
-        DriveAlbumOfflineButton.Visibility = SelectedDriveAlbum?.Id is not null ? Visibility.Visible : Visibility.Collapsed;
-        DriveAlbumOfflineButton.IsEnabled = ready;
+        UpdateDriveAlbumOfflineControls(ready);
         DrivePinnedOnlyCheck.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;
         DriveQueueCheck.IsEnabled = ready && (DriveTracks.Items.Count > 0 || DriveQueueCheck.IsChecked == true);
         ReconnectDriveButton.IsEnabled = ready;

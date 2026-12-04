@@ -23,12 +23,21 @@ internal sealed partial class DriveCache
         return TryOpen(track) is { } file ? FinishOpen(track, file, keepOffline: true, cancellationToken) : null;
     }
 
-    public void Unpin(DriveTrack track)
+    public void Unpin(DriveTrack track) => Unpin([track], CancellationToken.None);
+
+    public void Unpin(IReadOnlyList<DriveTrack> tracks, CancellationToken cancellationToken)
     {
-        if (Directory.Exists(directory))
+        cancellationToken.ThrowIfCancellationRequested();
+        if (tracks.Count == 0 || !Directory.Exists(directory))
         {
-            using var cacheLock = LockCache();
-            using var pinLock = LockPins();
+            return;
+        }
+
+        using var cacheLock = LockCache();
+        using var pinLock = LockPins();
+        foreach (var track in tracks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             File.Delete(PinPath(track));
         }
     }
@@ -73,14 +82,17 @@ internal sealed partial class DriveCache
 
     private IEnumerable<DriveTrack> PinnedCopies()
     {
-        if (Directory.Exists(directory))
+        if (!Directory.Exists(directory))
         {
-            foreach (var path in Directory.EnumerateFiles(directory, "*.pin"))
+            yield break;
+        }
+
+        using var pinLock = LockPins();
+        foreach (var path in Directory.EnumerateFiles(directory, "*.pin"))
+        {
+            if (ReadPinFile(path) is { } track && HasCachedCopy(track, TrackPath(track)))
             {
-                if (ReadPin(path) is { } track && HasCachedCopy(track, TrackPath(track)))
-                {
-                    yield return track;
-                }
+                yield return track;
             }
         }
     }

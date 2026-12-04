@@ -42,12 +42,32 @@ public sealed partial class MainWindow
 
     private void DriveSearchChanged(object sender, TextChangedEventArgs args) => ApplyDriveLibraryFilter();
 
-    private void DriveAlbumChanged(object sender, SelectionChangedEventArgs args) => ApplyDriveLibraryFilter(selectFirst: true);
+    private async void DriveAlbumChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_applyingDriveFilter)
+        {
+            return;
+        }
+
+        ApplyDriveLibraryFilter(selectFirst: true);
+        if (SelectedDriveAlbum?.Id is not null)
+        {
+            await RefreshDrivePinSnapshotAsync();
+        }
+    }
 
     private async void DrivePinnedFilterChanged(object sender, RoutedEventArgs args)
     {
         ApplyDriveLibraryFilter();
-        if (_closing || DrivePinnedOnlyCheck?.IsChecked != true)
+        if (DrivePinnedOnlyCheck?.IsChecked == true)
+        {
+            await RefreshDrivePinSnapshotAsync();
+        }
+    }
+
+    private async Task RefreshDrivePinSnapshotAsync()
+    {
+        if (_closing)
         {
             return;
         }
@@ -99,6 +119,10 @@ public sealed partial class MainWindow
         {
             ApplyDriveLibraryFilter();
         }
+        else
+        {
+            UpdateDriveControls();
+        }
     }
 
     private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshAlbums = false, bool selectFirst = false)
@@ -119,7 +143,7 @@ public sealed partial class MainWindow
             DriveAlbumId? album = SelectedDriveAlbum?.Id;
             if (refreshAlbums)
             {
-                DriveAlbum[] albums = [new(null, "Tất cả album"), .. _driveLibrary.Albums];
+                DriveAlbum[] albums = [new(null, "Tất cả album", []), .. _driveLibrary.Albums];
                 var selectedAlbum = albums.FirstOrDefault(option => option.Id == album) ?? albums[0];
                 DriveAlbumFilterBox.ItemsSource = albums;
                 DriveAlbumFilterBox.SelectedItem = selectedAlbum;

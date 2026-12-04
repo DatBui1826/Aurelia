@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using Aurelia.App;
 using Aurelia.App.Drive;
 using Xunit;
 
@@ -16,6 +17,51 @@ public sealed class DriveCacheTests : IDisposable
 
     private string CachePath => Path.Combine(_directory.FullName, "cache");
     private string LibraryPath => Path.Combine(_directory.FullName, "library.db");
+
+    [Fact]
+    public async Task RemovingAnAlbumPinReleasesAllItsCopiesForCleanupWithoutTouchingOtherPinsOrOpenAudio()
+    {
+        var first = Track("first");
+        var second = Track("second");
+        var otherAlbum = Track("third");
+        var otherAccount = first with { AccountId = "other-account" };
+        var cache = new DriveCache(CachePath);
+        foreach (var track in new[] { first, second, otherAlbum, otherAccount })
+        {
+            using var copy = await cache.GetAsync(track, RespondAsync, _progress, CancellationToken.None, keepOffline: true);
+        }
+        var currentSecond = second with { Revision = "new-version" };
+        var tags = new AudioFileTags(null, "Nghệ sĩ", "Album A");
+        var library = new DriveLibraryFilter([new(first, tags), new(currentSecond, tags),
+            new(otherAlbum, tags with { Album = "Album B" }), new(otherAccount, tags)]);
+        var album = Assert.Single(library.Albums, item => item.Tracks.Count == 2);
+        Assert.Single(library.Apply("first", album: album.Id));
+
+        using var open = Assert.IsType<DriveCache.CachedTrack>(cache.TryOpen(first));
+        cache.Unpin(album.Tracks, CancellationToken.None);
+        var reopened = new DriveCache(CachePath);
+
+        var remainingPins = reopened.ListPinnedTrackIds();
+        Assert.Equal(2, remainingPins.Count);
+        Assert.Contains(otherAlbum.Id, remainingPins);
+        Assert.Contains(otherAccount.Id, remainingPins);
+        Assert.Equal(_audio.Length * 4, reopened.Measure().Bytes);
+        Assert.Equal(_audio.Length * 3, reopened.Clear().Bytes);
+        Assert.True(File.Exists(open.Path));
+        Assert.Null(reopened.TryOpen(second));
+    }
+
+    [Fact]
+    public async Task CancellingAlbumUnpinBeforeItStartsKeepsTheCopiesPinned()
+    {
+        var track = Track("saved");
+        var cache = new DriveCache(CachePath);
+        using (await cache.GetAsync(track, RespondAsync, _progress, CancellationToken.None, keepOffline: true)) { }
+
+        Assert.Throws<OperationCanceledException>(() => cache.Unpin([track], new CancellationToken(canceled: true)));
+
+        Assert.Equal(track, cache.GetPinnedTrack(track));
+    }
 
     [Fact]
     public async Task ReopenedLibraryAndCacheReuseTheDownloadedTrack()

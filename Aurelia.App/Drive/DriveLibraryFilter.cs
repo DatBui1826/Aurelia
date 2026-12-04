@@ -5,7 +5,7 @@ namespace Aurelia.App.Drive;
 
 internal readonly record struct DriveAlbumId(string AccountId, string Title, string Artist);
 
-internal sealed record DriveAlbum(DriveAlbumId? Id, string Label);
+internal sealed record DriveAlbum(DriveAlbumId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
 
 internal sealed class DriveLibraryFilter
 {
@@ -17,12 +17,12 @@ internal sealed class DriveLibraryFilter
         _tracks = tracks;
         _entries = tracks.Select(row => (row, SearchKey(row.Tags is null ? row.FileName :
             $"{row.FileName} {row.Label} {row.Tags.AlbumArtist}"), AlbumId(row))).ToArray();
-        Albums = _entries.Where(entry => entry.Album.HasValue)
-            .Select(entry => (Id: entry.Album!.Value, Tags: entry.Row.Tags!))
-            .DistinctBy(entry => entry.Id)
-            .GroupBy(entry => (entry.Id.Title, entry.Id.Artist))
-            .SelectMany(group => group.OrderBy(entry => entry.Id.AccountId, StringComparer.Ordinal)
-                .Select((entry, index) => new DriveAlbum(entry.Id, AlbumLabel(entry.Tags, group.Count() > 1 ? index + 1 : null))))
+        Albums = _entries.Where(entry => entry.Album.HasValue).GroupBy(entry => entry.Album!.Value)
+            .GroupBy(album => (album.Key.Title, album.Key.Artist))
+            .SelectMany(group => group.OrderBy(album => album.Key.AccountId, StringComparer.Ordinal)
+                .Select((album, index) => new DriveAlbum(album.Key,
+                    AlbumLabel(album.First().Row.Tags!, group.Count() > 1 ? index + 1 : null),
+                    OrderAlbum(album.Select(entry => entry.Row)).Select(row => row.Track).ToArray())))
             .OrderBy(album => album.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
@@ -42,15 +42,14 @@ internal sealed class DriveLibraryFilter
         var rows = _entries.Where(entry => (album is null || album == entry.Album) &&
             (pinned is null || pinned.Contains(entry.Row.Track.Id)) &&
             terms.All(term => entry.SearchText.Contains(term, StringComparison.Ordinal))).Select(entry => entry.Row);
-        if (album is not null)
-        {
-            // OrderBy is stable, so tracks without numbers and ties keep their filename order.
-            rows = rows.OrderBy(row => row.Tags!.TrackNumber == 0)
-                .ThenBy(row => row.Tags!.TrackNumber == 0 ? 1U : Math.Max(1U, row.Tags.DiscNumber))
-                .ThenBy(row => row.Tags!.TrackNumber);
-        }
-        return rows.ToArray();
+        return (album is null ? rows : OrderAlbum(rows)).ToArray();
     }
+
+    // OrderBy is stable, so tracks without numbers and ties keep their filename order.
+    private static IOrderedEnumerable<DriveLibraryEntry> OrderAlbum(IEnumerable<DriveLibraryEntry> rows) =>
+        rows.OrderBy(row => row.Tags!.TrackNumber == 0)
+            .ThenBy(row => row.Tags!.TrackNumber == 0 ? 1U : Math.Max(1U, row.Tags.DiscNumber))
+            .ThenBy(row => row.Tags!.TrackNumber);
 
     private static DriveAlbumId? AlbumId(DriveLibraryEntry row) => row.Tags is { Album: { } album } tags
         ? new DriveAlbumId(row.Track.AccountId, AlbumKey(album), AlbumKey(tags.AlbumArtist ?? tags.Artist ?? "")) : null;

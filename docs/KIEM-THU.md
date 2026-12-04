@@ -10,6 +10,7 @@
 8. Chuẩn bị một FLAC có tên file khác với tiêu đề trong tag. Thêm vào thư viện, phát hoặc giữ ngoại tuyến rồi tìm riêng theo tiêu đề, nghệ sĩ, album và tên file. Mở lại ứng dụng và thử lại tìm kiếm với kết nối ngoại tuyến.
 9. Chuẩn bị các FLAC cùng album có thứ tự tên file khác thứ tự đĩa và track. Giữ ngoại tuyến rồi chọn album trong **Tất cả album**. Kiểm tra thứ tự bài, kết hợp tìm kiếm hoặc bộ lọc ngoại tuyến, bật **Phát liên tiếp** và nghe chuyển bài theo danh sách. Chọn **Tất cả album** để xem lại cả bài thiếu tag album.
 10. Chọn album đã nhận diện và thu hẹp danh sách bằng từ khóa. Bấm **Giữ album ngoại tuyến** và kiểm tra toàn bộ bài trong album được giữ. Lặp lại với bộ nhớ thử trống rồi hủy giữa lượt tải thứ hai. Bật **Chỉ bài đã giữ ngoại tuyến** để kiểm tra bài đầu còn đó, rồi thử lại sau khi mở ứng dụng.
+11. Giữ bài trong hai album. Chọn một album, kiểm tra số bài đã giữ rồi thu hẹp danh sách bằng từ khóa. Bấm **Bỏ giữ album** và kiểm tra số bài đã giữ về 0, kể cả bài đang bị ẩn. Mở lại Aurelia và xác nhận album kia vẫn được giữ. Mở một bài đã bỏ giữ rồi dọn bộ nhớ đệm để kiểm tra bài đang mở tiếp tục phát.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 
