@@ -55,15 +55,19 @@ internal sealed class DriveLibraryFilter
 
     public DriveLibraryEntry? Find(DriveTrackId id) => _tracks.FirstOrDefault(row => row.Track.Id == id);
 
-    public static IReadOnlyList<DriveFolder> SearchFolders(IReadOnlyList<DriveFolder> folders, string query)
+    public static IReadOnlyList<DriveFolder> SearchFolders(IReadOnlyList<DriveFolder> folders, string query,
+        bool onlyWarnings = false)
     {
+        IEnumerable<DriveFolder> candidates = onlyWarnings
+            ? folders.Where(folder => folder.LastUnavailableCheckUtc is not null)
+            : folders;
         string[] terms = SearchTerms(query);
         if (terms.Length == 0)
         {
-            return folders;
+            return onlyWarnings ? candidates.ToArray() : folders;
         }
 
-        return folders.Where(folder =>
+        return candidates.Where(folder =>
         {
             string key = SearchKey($"{folder.Name} {folder.FolderId}");
             return terms.All(term => key.Contains(term, StringComparison.Ordinal));

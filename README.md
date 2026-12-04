@@ -127,7 +127,7 @@ Chọn một thư mục trong **Quản lý thư mục** rồi bấm **Mở trên
 
 Bấm **Sao chép liên kết** để dán địa chỉ của thư mục đã chọn vào hồ sơ trình duyệt đang dùng đúng tài khoản Google. Nút này sao chép cùng địa chỉ với **Mở trên Google Drive**.
 
-Dùng ô **Tìm theo tên hoặc mã thư mục** trong **Quản lý thư mục** để thu hẹp danh sách. Bạn có thể gõ tên tiếng Việt có dấu hoặc không dấu, hoặc dùng một phần mã để phân biệt các thư mục trùng tên. **Cập nhật tất cả** và **Thử lại thư mục có cảnh báo** vẫn áp dụng theo phạm vi ghi trên nút.
+Dùng ô **Tìm theo tên hoặc mã thư mục** trong **Quản lý thư mục** để thu hẹp danh sách. Bạn có thể gõ tên tiếng Việt có dấu hoặc không dấu, hoặc dùng một phần mã để phân biệt các thư mục trùng tên. Khi có thư mục không đọc được, bật **Chỉ hiện cảnh báo** để tìm trong nhóm đó. **Cập nhật tất cả** và **Thử lại thư mục có cảnh báo** vẫn áp dụng theo phạm vi ghi trên nút.
 
 Chọn **Tự cập nhật khi mở Aurelia…** trong cùng menu để bật một lượt kiểm tra các thư mục đã theo dõi mỗi lần mở app. Tùy chọn mặc định tắt và được lưu cho từng tài khoản Drive. Aurelia chờ tối đa 30 giây cho lượt kiểm tra Drive. Bạn có thể bấm **Hủy** khi app đang kiểm tra hoặc tiếp tục mở file trên máy. Lượt cập nhật chỉ đọc danh sách bài. File nhạc được tải khi phát hoặc giữ ngoại tuyến.
 

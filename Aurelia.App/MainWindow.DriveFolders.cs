@@ -216,12 +216,26 @@ public sealed partial class MainWindow
 
         var search = new TextBox { PlaceholderText = "Tìm theo tên hoặc mã thư mục" };
         AutomationProperties.SetName(search, search.PlaceholderText);
+        int unavailableCount = folders.Count(folder => folder.LastUnavailableCheckUtc is not null);
+        var warningsOnly = new CheckBox
+        {
+            Content = "Chỉ hiện cảnh báo",
+            Visibility = unavailableCount > 0 ? Visibility.Visible : Visibility.Collapsed
+        };
+        AutomationProperties.SetName(warningsOnly, "Chỉ hiện thư mục có cảnh báo");
+        var filters = new Grid { ColumnSpacing = 8 };
+        filters.ColumnDefinitions.Add(new ColumnDefinition());
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(warningsOnly, 1);
+        filters.Children.Add(search);
+        filters.Children.Add(warningsOnly);
         var emptySearch = new TextBlock { Text = "Không tìm thấy thư mục phù hợp.", Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(emptySearch, AutomationLiveSetting.Polite);
-        search.TextChanged += (_, _) =>
+        void ApplyFolderFilters()
         {
+            bool onlyWarnings = warningsOnly.IsChecked == true;
             var selected = list.SelectedItem;
-            var matches = DriveLibraryFilter.SearchFolders(folders, search.Text);
+            var matches = DriveLibraryFilter.SearchFolders(folders, search.Text, onlyWarnings);
             list.SelectedItem = null;
             list.Items.Clear();
             foreach (var match in matches)
@@ -230,8 +244,14 @@ public sealed partial class MainWindow
             }
             list.SelectedItem = selected is not null && list.Items.Contains(selected) ? selected : null;
             list.Visibility = matches.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            emptySearch.Text = onlyWarnings
+                ? "Không tìm thấy thư mục có cảnh báo phù hợp."
+                : "Không tìm thấy thư mục phù hợp.";
             emptySearch.Visibility = matches.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-        };
+        }
+        search.TextChanged += (_, _) => ApplyFolderFilters();
+        warningsOnly.Checked += (_, _) => ApplyFolderFilters();
+        warningsOnly.Unchecked += (_, _) => ApplyFolderFilters();
 
         var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
         var openInDrive = new HyperlinkButton { Content = "Mở trên Google Drive", IsEnabled = false };
@@ -243,7 +263,7 @@ public sealed partial class MainWindow
         folderActions.Children.Add(openInDrive);
         folderActions.Children.Add(copyLink);
         var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(search);
+        body.Children.Add(filters);
         body.Children.Add(list);
         body.Children.Add(emptySearch);
         body.Children.Add(folderActions);
@@ -295,7 +315,6 @@ public sealed partial class MainWindow
         };
 
         bool retryingUnavailable = false;
-        int unavailableCount = folders.Count(folder => folder.LastUnavailableCheckUtc is not null);
         if (unavailableCount > 0)
         {
             body.Children.Add(new TextBlock { Text = "Với thư mục không đọc được, hãy kiểm tra quyền truy cập hoặc chọn lại qua Thêm từ Google Drive.",

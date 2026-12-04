@@ -25,6 +25,20 @@ public sealed class DriveLibraryFilterTests
         Assert.Equal(folders, DriveLibraryFilter.SearchFolders(folders, " \t "));
     }
 
+    [Fact]
+    public void FolderWarningFilterCombinesWithNameAndIdSearch()
+    {
+        var healthy = new DriveFolder("account-a", "healthy-id", "Nhạc đêm");
+        var warned = new DriveFolder("account-a", "warning-id", healthy.Name) { LastUnavailableCheckUtc = DateTimeOffset.UnixEpoch };
+        var otherWarning = warned with { FolderId = "other-id", Name = "Bình minh" };
+        DriveFolder[] folders = [healthy, warned, otherWarning];
+
+        Assert.Equal(new[] { warned, otherWarning }, DriveLibraryFilter.SearchFolders(folders, "  ", onlyWarnings: true));
+        Assert.Equal(warned, Assert.Single(DriveLibraryFilter.SearchFolders(folders, "dem Nhạc", onlyWarnings: true)));
+        Assert.Empty(DriveLibraryFilter.SearchFolders(folders, "healthy-id", onlyWarnings: true));
+        Assert.Equal(healthy, Assert.Single(DriveLibraryFilter.SearchFolders(folders, "healthy-id")));
+    }
+
     [Theory]
     [InlineData("dem thanh pho")]
     [InlineData("  PHỐ\tđÊm  ")]
