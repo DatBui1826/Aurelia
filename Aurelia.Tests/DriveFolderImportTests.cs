@@ -13,6 +13,45 @@ public sealed class DriveFolderImportTests : IDisposable
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("Aurelia.FolderImport.");
 
     [Fact]
+    public void LastSuccessfulFolderScanPersistsAndAdvancesEvenWhenNoTracksChange()
+    {
+        string database = Path.Combine(_directory.FullName, "library.db");
+        var importTime = new DateTimeOffset(2026, 11, 20, 8, 0, 0, TimeSpan.Zero);
+        var clock = new FolderClock(importTime);
+        var library = new DriveLibrary(database, clock);
+        var scanned = new DriveFolder("account", "selected", "Thư mục đã đọc");
+        var unavailable = new DriveFolder("account", "unavailable", "Thư mục mất quyền");
+        var otherAccount = scanned with { AccountId = "other" };
+        library.Save([], [otherAccount], CancellationToken.None);
+        library.SaveImport([], [new(scanned, []), new(unavailable, [])], CancellationToken.None);
+
+        var reopened = new DriveLibrary(database, clock);
+        var folders = reopened.ListFolders(scanned.AccountId);
+        scanned = Assert.Single(folders, folder => folder.FolderId == scanned.FolderId);
+        Assert.Equal(importTime, scanned.LastSuccessfulScanUtc);
+        Assert.Null(Assert.Single(reopened.ListFolders(otherAccount.AccountId)).LastSuccessfulScanUtc);
+
+        clock.UtcNow = importTime.AddHours(1);
+        Assert.Equal(0, reopened.SaveFolderRefresh([], CancellationToken.None).Checked);
+        Assert.Throws<OperationCanceledException>(() => reopened.SaveFolderRefresh([new(scanned, [])],
+            new CancellationToken(canceled: true)));
+        Assert.Equal(importTime, Assert.Single(reopened.ListFolders(scanned.AccountId), folder => folder.FolderId == scanned.FolderId).LastSuccessfulScanUtc);
+
+        var result = reopened.SaveFolderRefresh([new(scanned, [])], CancellationToken.None);
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(new DriveLibrary.TrackChanges(0, 0), result.Tracks);
+        folders = new DriveLibrary(database).ListFolders(scanned.AccountId);
+        Assert.Equal(clock.UtcNow, Assert.Single(folders, folder => folder.FolderId == scanned.FolderId).LastSuccessfulScanUtc);
+        Assert.Equal(importTime, Assert.Single(folders, folder => folder.FolderId == unavailable.FolderId).LastSuccessfulScanUtc);
+    }
+
+    private sealed class FolderClock(DateTimeOffset initial) : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = initial;
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
+    [Fact]
     public void StartupFolderRefreshRequiresOptInForTheSameAccountAndPersistsAcrossReopen()
     {
         string database = Path.Combine(_directory.FullName, "library.db");
@@ -187,14 +226,18 @@ public sealed class DriveFolderImportTests : IDisposable
         }));
         var (client, store) = Client(http, "folder");
         string database = Path.Combine(_directory.FullName, "library.db");
-        var library = new DriveLibrary(database);
+        var firstScan = new DateTimeOffset(2026, 11, 20, 8, 0, 0, TimeSpan.Zero);
+        var clock = new FolderClock(firstScan);
+        var library = new DriveLibrary(database, clock);
         var imported = Assert.IsType<DriveClient.Import>(await client.ImportAsync(new Progress<string>(), CancellationToken.None));
         var selected = Assert.Single(imported.Folders).Folder;
-        library.Save(imported.Tracks, [selected, new DriveFolder("test-account", "missing", "Không còn truy cập"),
-            selected with { AccountId = "other-account" }], CancellationToken.None);
+        var missing = new DriveFolder("test-account", "missing", "Không còn truy cập");
+        library.SaveImport(imported.Tracks, [.. imported.Folders, new(missing, [])], CancellationToken.None);
+        library.Save([], [selected with { AccountId = "other-account" }], CancellationToken.None);
 
         refreshing = true;
-        var reopened = new DriveLibrary(database);
+        clock.UtcNow = firstScan.AddHours(1);
+        var reopened = new DriveLibrary(database, clock);
         var savedConnection = new DriveClient(Path.Combine(_directory.FullName, "test-oauth.json"), store, http,
             (_, _) => throw new InvalidOperationException("Refresh should not open the Picker."));
         string accountId = Assert.IsType<string>(savedConnection.GetConnectedAccountId());
@@ -207,7 +250,9 @@ public sealed class DriveFolderImportTests : IDisposable
         Assert.Equal(1, changes.Tracks.Added);
         Assert.Equal(1, changes.Tracks.Updated);
         Assert.Equal("Tên mới", Assert.Single(result.Folders).Folder.Name);
-        Assert.Contains(reopened.ListFolders("test-account"), folder => folder.FolderId == "missing");
+        var refreshedFolders = reopened.ListFolders(accountId);
+        Assert.Equal(firstScan, Assert.Single(refreshedFolders, folder => folder.FolderId == missing.FolderId).LastSuccessfulScanUtc);
+        Assert.Equal(clock.UtcNow, Assert.Single(refreshedFolders, folder => folder.FolderId == selected.FolderId).LastSuccessfulScanUtc);
         Assert.Equal("Tên cũ", Assert.Single(reopened.ListFolders("other-account")).Name);
         Assert.Contains(reopened.List(), row => row.Track.FileId == "missing-file");
         var changedTrack = Assert.Single(reopened.List(), row => row.Track.FileId == "renamed").Track;
@@ -299,7 +344,9 @@ public sealed class DriveFolderImportTests : IDisposable
 
         Assert.Equal(1, refresh.Checked);
         Assert.Equal(new DriveLibrary.TrackChanges(1, 0), refresh.Tracks);
-        Assert.Equal(other, Assert.Single(reopened.ListFolders("account")));
+        var updatedOther = Assert.Single(reopened.ListFolders("account"));
+        Assert.Equal(other, updatedOther with { LastSuccessfulScanUtc = null });
+        Assert.NotNull(updatedOther.LastSuccessfulScanUtc);
         Assert.Equal(differentAccount, Assert.Single(reopened.ListFolders("account-b")));
         Assert.Contains(reopened.List(), row => row.Track == track);
     }
@@ -319,20 +366,26 @@ public sealed class DriveFolderImportTests : IDisposable
                 """;
             legacy.ExecuteNonQuery();
         }
-        var library = new DriveLibrary(database);
+        var clock = new FolderClock(new DateTimeOffset(2026, 11, 20, 8, 0, 0, TimeSpan.Zero));
+        var library = new DriveLibrary(database, clock);
         var selected = new DriveFolder("account", "folder", "Tên cũ");
         var track = new DriveTrack("account", "song", "Bài cũ.flac", 128, "v1", null);
         library.Save([track], [selected], CancellationToken.None);
         var oldSelection = Assert.Single(library.ListFolders("account"));
+        Assert.Null(oldSelection.LastSuccessfulScanUtc);
         Assert.True(library.ForgetFolder(oldSelection));
         var current = track with { Revision = "v2" };
         library.SaveImport([current], [new(selected with { Name = "Tên mới" }, [current])], CancellationToken.None);
+        var timestamp = clock.UtcNow;
+        clock.UtcNow = timestamp.AddDays(1);
 
         var stale = library.SaveFolderRefresh([new(oldSelection, [track, track with { FileId = "stale-track" }])], CancellationToken.None);
 
         Assert.Equal(0, stale.Checked);
         Assert.False(library.ForgetFolder(oldSelection));
-        Assert.Equal("Tên mới", Assert.Single(library.ListFolders("account")).Name);
+        var refreshed = Assert.Single(library.ListFolders("account"));
+        Assert.Equal("Tên mới", refreshed.Name);
+        Assert.Equal(timestamp, refreshed.LastSuccessfulScanUtc);
         Assert.Equal("v2", Assert.Single(library.List()).Track.Revision);
         Assert.Equal(current.Id, Assert.Single(Assert.Single(library.ReadContents().Folders).Tracks));
     }

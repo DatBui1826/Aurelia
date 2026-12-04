@@ -1,3 +1,4 @@
+using System.Globalization;
 using Aurelia.App.Drive;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -173,7 +174,15 @@ public sealed partial class MainWindow
         foreach (var folder in folders)
         {
             string label = duplicateNames.Contains(folder.Name) ? $"{folder.Name} · {folder.FolderId}" : folder.Name;
-            list.Items.Add(new ListViewItem { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, Tag = folder });
+            string lastScan = folder.LastSuccessfulScanUtc is { } timestamp
+                ? $"Cập nhật thành công lúc {timestamp.ToLocalTime().ToString("HH:mm:ss 'ngày' dd'/'MM'/'yyyy", CultureInfo.InvariantCulture)}"
+                : "Chưa có thời điểm cập nhật đã lưu";
+            var details = new StackPanel { Spacing = 3 };
+            details.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
+            details.Children.Add(new TextBlock { Text = lastScan, TextWrapping = TextWrapping.Wrap });
+            var item = new ListViewItem { Content = details, Tag = folder };
+            AutomationProperties.SetName(item, $"{label}. {lastScan}");
+            list.Items.Add(item);
         }
 
         var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
