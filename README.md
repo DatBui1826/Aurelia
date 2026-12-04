@@ -98,6 +98,7 @@ Remove-Item Env:AURELIA_MEASURE_EXCLUSIVE
 - Đã hủy thao tác trong Aurelia hai lần khi đang chờ Google Picker. Nút thêm bài dùng lại được ngay, thư viện vẫn giữ đủ 5 bài thử. Khi chuyển từ một bài Drive có lời LRCLIB sang bài chưa tìm thấy lời khớp, Aurelia bỏ lời bài cũ và bài mới tiếp tục phát.
 - Kiểm thử mô phỏng xác nhận phát từ cache sau khi mở lại trong điều kiện mất mạng, giữ file đang mở khi dọn cache, tải lại khi luồng gián đoạn, xử lý giới hạn yêu cầu và chặn file đã mất quyền. Các ca này dùng bộ nhớ đệm thử riêng.
 - Trên giao diện thử với Drive mô phỏng, cùng một FLAC 24/96 phát từ máy và từ thư viện với thông số âm thanh giống nhau. Đổi sang bài khác khi tải dở hủy lượt tải và dọn file `.part`. Sau khi tải lại, SHA-256 của bản lưu khớp file local. Mở phiên mới trong điều kiện mất kết nối mô phỏng vẫn phát được bản 24/96 và hiển thị lời đã lưu.
+- Kiểm tra khôi phục với Drive thật trên Windows 10 x64. Aurelia dọn file tải dở sau khi hủy, tải lại đúng checksum và phát từ cache ở tiến trình mới. Phản hồi `404` và `invalid_grant` từ Google được kiểm tra riêng. [Kết quả khôi phục Drive](docs/KIEM-THU.md#kết-quả-khôi-phục-drive-thật)
 
 Trên thiết bị thử, giảm bộ đệm yêu cầu của WASAPI Shared từ 200 ms xuống 50 ms làm vị trí render sau lệnh tạm dừng chỉ tiến thêm khoảng 65–71 ms, so với khoảng 211–220 ms trước đó. Ba lượt với mỗi mẫu FLAC 24/96, FLAC 16/44,1 và WAV 24/96 đều đạt khi tiếp tục, tua lúc đang phát hoặc tạm dừng, và phát lại sau khi hết bài.
 

@@ -48,3 +48,17 @@ Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM
 Để thử đổi đầu ra, phát một bài rồi chọn đầu ra khác trong phần Âm thanh của Windows hoặc rút DAC đang dùng. Aurelia báo đầu ra đã đổi, tạm dừng và giữ vị trí. Bấm **Phát** rồi đối chiếu tên thiết bị và đồng hồ phát. Lặp lại khi đang tạm dừng hoặc đã bật PEQ. Nếu có thể tạm ngắt tất cả đầu ra, thử bấm **Phát** khi chưa có thiết bị rồi kết nối lại và phát tiếp.
 
 Để kiểm tra lời nhúng, mở một FLAC có tag `LYRICS` chứa mốc thời gian LRC và xem dòng **Lời đồng bộ · Nhúng trong FLAC**. Bấm một dòng để tua. Mở một FLAC có lời nhúng dạng văn bản để kiểm tra **Lời thường · Nhúng trong FLAC**. Quay lại bài đầu và chọn một file `.lrc` có nội dung khác để kiểm tra lời đã chọn được ưu tiên.
+
+## Kết quả khôi phục Drive thật
+
+Chạy trên Windows 10 x64 build 19045 với FLAC 24 bit / 44,1 kHz đã được cấp quyền. Bộ thử dùng các lớp tải, cache và phát của Aurelia trong hồ sơ riêng. Sau lượt thử, cấu hình OAuth, kết nối đã lưu và thư viện chính có cùng SHA-256 như trước.
+
+| Tình huống | Kết quả |
+| --- | --- |
+| Hủy giữa lượt tải thật sau khi đã có file `.part` | File tải dở được dọn và mục thư viện vẫn còn. Lượt tải lại khớp MD5 của Drive và phát được qua WASAPI Shared. |
+| Mở tiến trình mới và chặn mạng riêng trong bộ thử | Bài đã giữ ngoại tuyến phát được qua WASAPI Shared. SHA-256 khớp bản tải đã hoàn thành. |
+| Cho tiến trình truy cập mạng lại | Drive xác nhận metadata và Aurelia dùng lại bản đã tải. |
+| Google Drive trả `404` cho mã thử không tồn tại | Aurelia chặn mục đó ở luồng ngoại tuyến. Mục bài có quyền vẫn dùng được. |
+| Google OAuth trả `invalid_grant` cho mã làm mới cố ý sai | Aurelia xóa kết nối thử bị từ chối. Cache và thư viện thử vẫn còn. Sau khi nạp lại kết nối hợp lệ, Aurelia đọc được metadata và phát từ cache qua WASAPI Shared. |
+
+Còn để xác minh trên giao diện với Drive thật gồm bấm **Kết nối lại** và đi hết luồng đăng nhập, cùng ca thu hồi rồi cấp lại quyền của một tệp thử. Kịch bản Windows 11 x64 vẫn đang tạm gác.
