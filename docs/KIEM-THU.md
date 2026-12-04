@@ -67,4 +67,4 @@ Chạy trên Windows 10 x64 build 19045 với FLAC 24 bit / 44,1 kHz đã đư�
 - Trên Drive thật, tài khoản sở hữu đã tạo một tệp FLAC tổng hợp 24 bit / 96 kHz, chia sẻ riêng quyền **Người xem** cho tài khoản đọc, gỡ quyền rồi cấp lại. Danh sách chia sẻ của Drive xác nhận cả hai thay đổi.
 - Trước khi chọn tệp qua **Thêm từ Google Drive**, API trả `404` khi Aurelia dùng phiên tài khoản đọc để kiểm tra tệp. Ca phát trước khi gỡ quyền, phát bị chặn sau khi gỡ và phát lại sau khi cấp quyền cần chạy sau khi đã chọn tệp trong Google Picker.
 
-Kịch bản Windows 11 x64 vẫn đang tạm gác.
+Ca phát xuyên suốt khi thay đổi quyền tệp trong Aurelia và kịch bản Windows 11 x64 đang tạm gác. Kết quả ở trên phản ánh những bước đã xác minh.

@@ -25,6 +25,8 @@ Script tạo `Aurelia.App/bin/beta/Aurelia-Beta-Windows-x64.zip` và in mã SHA-
 
 File `THONG-TIN-BAN-DUNG.json` trong ZIP ghi commit, trạng thái mã nguồn lúc bắt đầu đóng gói và phiên bản .NET đi kèm. Khi báo lỗi, gửi mã SHA-256 của ZIP cùng file này để xác định đúng bản chạy. Khi đóng gói từ mã nguồn tải về dạng ZIP, thông tin Git có giá trị `null`.
 
+Mở `BAT-DAU.txt` sau khi giải nén để xem cách mở ứng dụng, thử mẫu FLAC và chuẩn bị kết nối Drive.
+
 ## Kiểm tra phát
 
 1. Mở lần lượt một FLAC stereo 16 bit / 44,1 kHz và một FLAC stereo 24 bit / 96 kHz. Mở thêm một WAV PCM nếu có.

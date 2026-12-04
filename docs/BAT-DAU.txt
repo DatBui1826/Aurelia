@@ -1,0 +1,27 @@
+AURELIA BETA · WINDOWS X64
+
+MỞ ỨNG DỤNG
+
+1. Giải nén toàn bộ tệp ZIP vào một thư mục trên máy.
+2. Trong thư mục vừa giải nén, mở Aurelia\Aurelia.App.exe.
+   Gói đã kèm .NET 10 trong thư mục Aurelia\dotnet-runtime.
+3. Bấm Mở file trên máy rồi chọn một file FLAC hoặc WAV. Nếu gói có
+   thư mục Mau-thu, chọn Aurelia-beta-24-96.flac và để file .lrc cùng
+   tên bên cạnh. Thử tạm dừng, tua và bấm một dòng lời để chuyển vị trí.
+
+NGHE TỪ GOOGLE DRIVE
+
+Đặt JSON OAuth loại Desktop app của dự án Google Cloud dùng cho Aurelia
+tại %LOCALAPPDATA%\Aurelia\google-oauth-desktop.json. Nếu dự án ở chế độ
+Testing, tài khoản đăng nhập Aurelia cần có trong danh sách Test users.
+Mở ứng dụng, bấm Thêm từ Google Drive, chọn FLAC rồi bấm Phát bài đã chọn.
+Xem KIEM-THU.md để mở hướng dẫn thiết lập Google Cloud và các bước thử.
+
+BÁO LỖI
+
+Ghi bước làm, thông báo trong Aurelia và phiên bản Windows. Kèm mã SHA-256
+của tệp ZIP và THONG-TIN-BAN-DUNG.json để xác định đúng bản chạy. Giữ
+JSON OAuth và dữ liệu đăng nhập riêng.
+
+Gói đang ở giai đoạn dùng thử. Xem KIEM-THU.md để biết những phần đã
+kiểm tra và những ca còn chờ xác minh.

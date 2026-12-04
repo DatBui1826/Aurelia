@@ -116,7 +116,9 @@ try {
     $notices = @((Join-Path $sdkRoot 'LICENSE.txt'), (Join-Path $sdkRoot 'ThirdPartyNotices.txt'))
     Copy-Item -LiteralPath $notices -Destination $runtimeRoot.FullName
 
-    Copy-Item -LiteralPath (Join-Path $repo 'docs/KIEM-THU.md') -Destination $bundle.FullName
+    foreach ($document in @('BAT-DAU.txt', 'KIEM-THU.md')) {
+        Copy-Item -LiteralPath (Join-Path $repo "docs/$document") -Destination $bundle.FullName
+    }
     $buildInfo = [ordered] @{
         platform = 'win-x64'
         sourceCommit = $sourceCommit
