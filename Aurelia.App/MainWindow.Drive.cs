@@ -17,6 +17,7 @@ public sealed partial class MainWindow
     private bool _libraryLoading = true;
     private bool _driveConnected;
     private bool _driveAllowsPlaybackControls;
+    private bool _refreshingFoldersOnStartup;
     private DriveTrack? _loadingDriveTrack;
     private DrivePlaybackQueue? _driveQueue;
     private DriveCache.CachedTrack? _playingCacheFile;
@@ -25,16 +26,23 @@ public sealed partial class MainWindow
 
     private async Task InitializeDriveAsync()
     {
+        IReadOnlyList<DriveFolder> startupFolders = [];
         try
         {
             _driveConnected = await Task.Run(() => File.Exists(Path.Combine(DataDirectory, "drive-connection.bin")));
             await RefreshLibraryAsync();
+            if (_driveConnected && !_closing)
+            {
+                startupFolders = await Task.Run(() => _drive.GetConnectedAccountId() is { } accountId
+                    ? _library.ListFolders(accountId, startupRefreshOnly: true) : []);
+            }
         }
         catch (Exception exception)
         {
             if (!_closing)
             {
-                ShowDriveStatus(InfoBarSeverity.Error, $"Không mở được thư viện Drive. (0x{exception.HResult:X8})");
+                ShowDriveStatus(InfoBarSeverity.Error, exception is DriveException ? exception.Message :
+                    $"Không mở được thư viện Drive. (0x{exception.HResult:X8})");
             }
         }
         finally
@@ -44,6 +52,12 @@ public sealed partial class MainWindow
             {
                 UpdateDriveControls();
             }
+        }
+        if (startupFolders.Count > 0)
+        {
+            await RunDriveAsync("Đang tự cập nhật thư mục Google Drive…", (status, cancellationToken) =>
+                RefreshDriveFoldersAsync(startupFolders[0].AccountId, startupFolders, status, cancellationToken),
+                refreshingFoldersOnStartup: true);
         }
     }
 
@@ -310,9 +324,9 @@ public sealed partial class MainWindow
     }
 
     private async Task RunDriveAsync(string initialStatus, Func<IProgress<string>, CancellationToken, Task> command,
-        bool savingOfflineGroup = false, bool allowPlaybackControls = false)
+        bool savingOfflineGroup = false, bool allowPlaybackControls = false, bool refreshingFoldersOnStartup = false)
     {
-        if (_closing || _busy || _libraryLoading || _driveCancellation is not null)
+        if (_closing || _libraryLoading || _driveCancellation is not null || (_busy && !refreshingFoldersOnStartup))
         {
             return;
         }
@@ -321,11 +335,16 @@ public sealed partial class MainWindow
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
         if (!savingOfflineGroup)
         {
-            timeout.CancelAfter(TimeSpan.FromMinutes(10));
+            timeout.CancelAfter(refreshingFoldersOnStartup ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(10));
         }
         _driveCancellation = cancellation;
-        _driveAllowsPlaybackControls = savingOfflineGroup || allowPlaybackControls;
-        _seekTimer.Stop();
+        _refreshingFoldersOnStartup = refreshingFoldersOnStartup;
+        _driveAllowsPlaybackControls = savingOfflineGroup || allowPlaybackControls || refreshingFoldersOnStartup;
+        CancelDriveButton.IsEnabled = true;
+        if (!refreshingFoldersOnStartup)
+        {
+            _seekTimer.Stop();
+        }
         UpdateEnabled();
         ShowDriveStatus(InfoBarSeverity.Informational, initialStatus);
 
@@ -375,6 +394,7 @@ public sealed partial class MainWindow
             _loadingDriveTrack = null;
             _driveCancellation = null;
             _driveAllowsPlaybackControls = false;
+            _refreshingFoldersOnStartup = false;
             if (!_closing)
             {
                 DriveProgress.Visibility = Visibility.Collapsed;
@@ -408,7 +428,8 @@ public sealed partial class MainWindow
         ReconnectDriveButton.IsEnabled = ready;
         DisconnectDriveButton.IsEnabled = ready && _driveConnected;
         ManageDriveCacheButton.IsEnabled = ready;
-        CancelDriveButton.Visibility = _driveCancellation is not null && !_busy ? Visibility.Visible : Visibility.Collapsed;
+        CancelDriveButton.Visibility = _driveCancellation is not null && (!_busy || _refreshingFoldersOnStartup)
+            ? Visibility.Visible : Visibility.Collapsed;
         DriveTracks.IsEnabled = ready || _loadingDriveTrack is not null;
     }
 

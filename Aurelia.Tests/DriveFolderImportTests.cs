@@ -12,6 +12,34 @@ public sealed class DriveFolderImportTests : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("Aurelia.FolderImport.");
 
+    [Fact]
+    public void StartupFolderRefreshRequiresOptInForTheSameAccountAndPersistsAcrossReopen()
+    {
+        string database = Path.Combine(_directory.FullName, "library.db");
+        var library = new DriveLibrary(database);
+        var first = new DriveFolder("account-a", "folder", "Thư mục A");
+        var second = new DriveFolder("account-b", "folder", "Thư mục B");
+        library.SaveImport([], [new(first, []), new(second, [])], CancellationToken.None);
+
+        Assert.False(library.IsStartupFolderRefreshEnabled(first.AccountId));
+        Assert.Empty(library.ListFolders(first.AccountId, startupRefreshOnly: true));
+        library.SetStartupFolderRefreshEnabled(first.AccountId, enabled: true);
+        library.SetStartupFolderRefreshEnabled("account-without-folders", enabled: true);
+
+        var reopened = new DriveLibrary(database);
+        Assert.True(reopened.IsStartupFolderRefreshEnabled(first.AccountId));
+        Assert.Equal(first.AccountId, Assert.Single(reopened.ListFolders(first.AccountId, startupRefreshOnly: true)).AccountId);
+        Assert.Empty(reopened.ListFolders(second.AccountId, startupRefreshOnly: true));
+        Assert.Empty(reopened.ListFolders("account-without-folders", startupRefreshOnly: true));
+        Assert.Single(reopened.ListFolders(second.AccountId));
+
+        reopened.SetStartupFolderRefreshEnabled(first.AccountId, enabled: false);
+        var disabled = new DriveLibrary(database);
+        Assert.False(disabled.IsStartupFolderRefreshEnabled(first.AccountId));
+        Assert.Empty(disabled.ListFolders(first.AccountId, startupRefreshOnly: true));
+        Assert.Single(disabled.ListFolders(first.AccountId));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

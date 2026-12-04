@@ -21,6 +21,7 @@
                         <SplitButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Quản lý thư mục" Click="ManageDriveFoldersClicked" />
+                                <MenuFlyoutItem Text="Tự cập nhật khi mở Aurelia…" Click="StartupFolderRefreshSettingsClicked" />
                             </MenuFlyout>
                         </SplitButton.Flyout>
                     </SplitButton>

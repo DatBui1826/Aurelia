@@ -27,15 +27,18 @@ internal sealed class DriveLibrary(string path)
     internal readonly record struct TrackChanges(int Added, int Updated);
     internal readonly record struct FolderRefreshChanges(int Checked, TrackChanges Tracks);
 
-    public IReadOnlyList<DriveFolder> ListFolders(string accountId)
+    public IReadOnlyList<DriveFolder> ListFolders(string accountId, bool startupRefreshOnly = false)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT folder_id, name, tracking_id FROM drive_folders
-            WHERE account_id = $account ORDER BY name COLLATE NOCASE, folder_id
+            WHERE account_id = $account AND ($startupOnly = 0 OR EXISTS (
+                SELECT 1 FROM drive_startup_folder_refresh WHERE account_id = $account
+            )) ORDER BY name COLLATE NOCASE, folder_id
             """;
         command.Parameters.AddWithValue("$account", accountId);
+        command.Parameters.AddWithValue("$startupOnly", startupRefreshOnly);
         using var reader = command.ExecuteReader();
         var folders = new List<DriveFolder>();
         while (reader.Read())
@@ -43,6 +46,25 @@ internal sealed class DriveLibrary(string path)
             folders.Add(new DriveFolder(accountId, reader.GetString(0), reader.GetString(1), reader.GetString(2)));
         }
         return folders;
+    }
+
+    public bool IsStartupFolderRefreshEnabled(string accountId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM drive_startup_folder_refresh WHERE account_id = $account";
+        command.Parameters.AddWithValue("$account", accountId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    public void SetStartupFolderRefreshEnabled(string accountId, bool enabled)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = enabled ? "INSERT OR IGNORE INTO drive_startup_folder_refresh (account_id) VALUES ($account)" :
+            "DELETE FROM drive_startup_folder_refresh WHERE account_id = $account";
+        command.Parameters.AddWithValue("$account", accountId);
+        command.ExecuteNonQuery();
     }
 
     public bool ForgetFolder(DriveFolder folder, CancellationToken cancellationToken = default)
@@ -492,6 +514,9 @@ internal sealed class DriveLibrary(string path)
                 CREATE TABLE IF NOT EXISTS drive_folder_tracks (
                     account_id TEXT NOT NULL, folder_id TEXT NOT NULL, tracking_id TEXT NOT NULL, file_id TEXT NOT NULL,
                     PRIMARY KEY (account_id, folder_id, tracking_id, file_id)
+                );
+                CREATE TABLE IF NOT EXISTS drive_startup_folder_refresh (
+                    account_id TEXT NOT NULL PRIMARY KEY
                 );
                 CREATE TABLE IF NOT EXISTS drive_audio_tags (
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,

@@ -229,7 +229,7 @@ public sealed partial class MainWindow : Window
     private void UpdateEnabled()
     {
         bool ready = !_busy && _driveCancellation is null;
-        OpenButton.IsEnabled = ready;
+        OpenButton.IsEnabled = ready || (!_busy && _refreshingFoldersOnStartup);
         AudioOutputButton.IsEnabled = ready;
         ExclusiveCheck.IsEnabled = ready;
         ExclusiveCheck.IsChecked = _player.PreferExclusive;

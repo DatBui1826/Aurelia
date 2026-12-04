@@ -68,6 +68,56 @@ public sealed partial class MainWindow
         }, allowPlaybackControls: true);
     }
 
+    private async void StartupFolderRefreshSettingsClicked(object sender, RoutedEventArgs args)
+    {
+        await RunDriveAsync("Đang đọc tùy chọn cập nhật thư mục…", async (_, cancellationToken) =>
+        {
+            string? accountId = await Task.Run(_drive.GetConnectedAccountId, cancellationToken);
+            if (accountId is null)
+            {
+                _driveConnected = false;
+                ShowDriveStatus(InfoBarSeverity.Informational, "Hãy bấm Kết nối lại để đặt tùy chọn cho tài khoản Google Drive.");
+                return;
+            }
+
+            bool enabled = await Task.Run(() => _library.IsStartupFolderRefreshEnabled(accountId), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_closing || Content.XamlRoot is not { } root)
+            {
+                return;
+            }
+
+            var setting = new CheckBox { Content = "Tự cập nhật thư mục khi mở Aurelia", IsChecked = enabled };
+            var body = new StackPanel { Spacing = 8 };
+            body.Children.Add(setting);
+            body.Children.Add(new TextBlock
+            {
+                Text = "Mỗi lần mở, Aurelia kiểm tra danh sách thư mục đã theo dõi của tài khoản Drive này. " +
+                    "File nhạc được tải khi bạn phát hoặc giữ ngoại tuyến.",
+                TextWrapping = TextWrapping.Wrap
+            });
+            DriveNotice.IsOpen = false;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root, Title = "Tự cập nhật thư mục Drive", Content = body, PrimaryButtonText = "Lưu",
+                CloseButtonText = "Hủy", DefaultButton = ContentDialogButton.Primary
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            bool next = setting.IsChecked == true;
+            if (next != enabled)
+            {
+                await Task.Run(() => _library.SetStartupFolderRefreshEnabled(accountId, next), cancellationToken);
+            }
+            ShowDriveStatus(InfoBarSeverity.Success, next ? "Đã bật tự cập nhật thư mục từ lần mở Aurelia tiếp theo." :
+                "Đã tắt tự cập nhật thư mục khi mở Aurelia.");
+        }, allowPlaybackControls: true);
+    }
+
     private async Task<(string AccountId, IReadOnlyList<DriveFolder> Folders)?> LoadTrackedDriveFoldersAsync(
         CancellationToken cancellationToken)
     {
@@ -93,8 +143,9 @@ public sealed partial class MainWindow
     {
         var result = await _drive.RefreshFoldersAsync(accountId, folders, status, cancellationToken);
         var changes = await Task.Run(() => _library.SaveFolderRefresh(result.Folders, cancellationToken), cancellationToken);
-        if (changes.Checked > 0)
+        if (changes.Checked > 0 && !_closing)
         {
+            CancelDriveButton.IsEnabled = false;
             await RefreshLibraryAsync();
         }
 
