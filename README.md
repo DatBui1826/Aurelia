@@ -139,6 +139,8 @@ Chọn thư mục trong **Tất cả thư mục** để xem các bài Aurelia đ
 
 Nếu thư mục có cảnh báo đã lưu, tên trong bộ lọc thư viện hiện thêm **Không đọc được**. Bạn vẫn có thể chọn thư mục để xem danh sách bài đã lưu. Dấu cảnh báo biến mất khi cập nhật thành công.
 
+Khi chọn thư mục có cảnh báo, bấm **Xem cảnh báo** ngay dưới bộ lọc để mở **Quản lý thư mục** với đúng thư mục đã chọn. Từ đó, bạn có thể xem thời điểm gặp lỗi hoặc bấm **Cập nhật đã chọn** để thử lại.
+
 Dùng ô tìm kiếm trong thư viện để tìm theo tên file, tiêu đề, nghệ sĩ hoặc album, kể cả khi mất mạng. Bạn có thể gõ tiếng Việt có dấu hoặc không dấu. Aurelia đọc và lưu tag khi chuẩn bị một FLAC để phát hoặc giữ ngoại tuyến. Bài chưa có tag vẫn hiện theo tên file. Di chuột lên một dòng để xem tên file gốc. Bật **Chỉ bài đã giữ ngoại tuyến** để thu hẹp danh sách và kết hợp với ô tìm kiếm.
 
 Mở danh sách **Tất cả album** để chọn một album từ tag đã lưu. Aurelia nhóm theo tên album và nghệ sĩ album trong cùng tài khoản Drive. Nếu thiếu nghệ sĩ album, ứng dụng dùng nghệ sĩ của bài. Bài có số track được xếp trước theo đĩa và số track. Bài thiếu số track xếp sau theo tên file. Có thể dùng ô tìm kiếm, bộ lọc ngoại tuyến và **Phát liên tiếp** ngay trong album. Với bài từng được lưu tag ở bản cũ, Aurelia bổ sung các tag mới ở lần chuẩn bị phát hoặc giữ ngoại tuyến tiếp theo.

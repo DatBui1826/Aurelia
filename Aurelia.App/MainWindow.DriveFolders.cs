@@ -27,12 +27,20 @@ public sealed partial class MainWindow
     private async void ManageDriveFoldersClicked(object sender, RoutedEventArgs args) =>
         await ManageDriveFoldersAsync();
 
-    private async Task ManageDriveFoldersAsync(bool startWithWarnings = false)
+    private async void ShowDriveFolderWarningClicked(object sender, RoutedEventArgs args)
+    {
+        if (SelectedDriveFolder is { Id: { } id, HasAccessWarning: true })
+        {
+            await ManageDriveFoldersAsync(folderToSelect: id);
+        }
+    }
+
+    private async Task ManageDriveFoldersAsync(bool startWithWarnings = false, DriveFolderId? folderToSelect = null)
     {
         (string AccountId, IReadOnlyList<DriveFolder> Folders)? saved = null;
         await RunDriveAsync("Đang đọc thư mục đã lưu…", async (_, cancellationToken) =>
         {
-            saved = await LoadTrackedDriveFoldersAsync(cancellationToken);
+            saved = await LoadTrackedDriveFoldersAsync(cancellationToken, folderToSelect?.AccountId);
             if (saved is not null && !_closing)
             {
                 DriveNotice.IsOpen = false;
@@ -43,7 +51,17 @@ public sealed partial class MainWindow
             return;
         }
 
-        var (action, targets) = await ShowDriveFoldersAsync(root, snapshot.Folders, startWithWarnings);
+        DriveFolder? initialFolder = null;
+        if (folderToSelect is { } requested)
+        {
+            initialFolder = snapshot.Folders.FirstOrDefault(folder => folder.FolderId == requested.FolderId);
+            if (initialFolder is null)
+            {
+                ShowDriveStatus(InfoBarSeverity.Informational, "Thư mục này không còn được theo dõi.");
+                return;
+            }
+        }
+        var (action, targets) = await ShowDriveFoldersAsync(root, snapshot.Folders, startWithWarnings, initialFolder);
         if (action == FolderAction.Cancel || _closing)
         {
             return;
@@ -139,13 +157,18 @@ public sealed partial class MainWindow
     }
 
     private async Task<(string AccountId, IReadOnlyList<DriveFolder> Folders)?> LoadTrackedDriveFoldersAsync(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? expectedAccountId = null)
     {
         string? accountId = await Task.Run(_drive.GetConnectedAccountId, cancellationToken);
         if (accountId is null)
         {
             _driveConnected = false;
             ShowDriveStatus(InfoBarSeverity.Warning, "Hãy bấm Kết nối lại để quản lý thư mục Google Drive.");
+            return null;
+        }
+        if (expectedAccountId is not null && accountId != expectedAccountId)
+        {
+            ShowDriveStatus(InfoBarSeverity.Warning, "Hãy bấm Kết nối lại và chọn tài khoản Google Drive của thư mục này.");
             return null;
         }
 
@@ -188,7 +211,7 @@ public sealed partial class MainWindow
     }
 
     private static async Task<(FolderAction Action, IReadOnlyList<DriveFolder> Targets)> ShowDriveFoldersAsync(XamlRoot root,
-        IReadOnlyList<DriveFolder> folders, bool startWithWarnings)
+        IReadOnlyList<DriveFolder> folders, bool startWithWarnings, DriveFolder? initialFolder)
     {
         var list = new ListView { MaxHeight = 260, SelectionMode = ListViewSelectionMode.Single };
         AutomationProperties.SetName(list, "Thư mục Drive đã theo dõi");
@@ -296,6 +319,12 @@ public sealed partial class MainWindow
             openInDrive.IsEnabled = copyLink.IsEnabled = openInDrive.NavigateUri is not null;
             copyStatus.Visibility = Visibility.Collapsed;
         };
+        if (initialFolder is not null)
+        {
+            var row = folderRows[initialFolder];
+            list.SelectedItem = row;
+            dialog.Opened += (_, _) => list.ScrollIntoView(row);
+        }
         copyLink.Click += (_, _) =>
         {
             if (openInDrive.NavigateUri is not { } uri)

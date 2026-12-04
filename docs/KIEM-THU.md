@@ -28,6 +28,7 @@
 26. Cập nhật khi có thư mục không đọc được. Bấm **Xem cảnh báo** trên thông báo và kiểm tra hộp quản lý mở với **Chỉ hiện cảnh báo** đã bật. Bỏ chọn để xem cả thư mục bình thường. Khôi phục quyền rồi cập nhật lại và kiểm tra thông báo thành công không có nút **Xem cảnh báo**.
 27. Với hai thư mục có cảnh báo, tìm theo mã để chỉ hiện một thư mục. Kiểm tra **Thử lại cảnh báo đã lọc (1)** và **Thử lại thư mục có cảnh báo (2)**. Tìm từ khóa không khớp để kiểm tra nút thử theo bộ lọc biến mất. Tìm lại thư mục và bấm thử theo bộ lọc. Xác nhận lượt thử chỉ kiểm tra thư mục hiện trong kết quả.
 28. Chọn thư mục có bài đã lưu trong bộ lọc thư viện, rồi cập nhật riêng thư mục khi Drive từ chối quyền đọc. Kiểm tra mục đang chọn hiện thêm **Không đọc được** và vẫn liệt kê các bài đã lưu. Mở lại Aurelia để xác nhận nhãn còn trong danh sách. Khôi phục quyền, cập nhật lại và kiểm tra nhãn biến mất.
+29. Chọn một thư mục có cảnh báo trong bộ lọc thư viện và bấm **Xem cảnh báo** ngay dưới bộ lọc. Với hai thư mục trùng tên, kiểm tra hộp quản lý chọn đúng mã và **Cập nhật đã chọn** chỉ kiểm tra mục đó. Với cảnh báo của một tài khoản khác, kiểm tra Aurelia yêu cầu kết nối lại đúng tài khoản. Chọn thư mục bình thường và kiểm tra nút biến mất.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 

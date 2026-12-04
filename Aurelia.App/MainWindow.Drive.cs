@@ -420,6 +420,9 @@ public sealed partial class MainWindow
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
         DriveFolderFilterBox.Visibility = _driveLibrary.Folders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         DriveFolderFilterBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Folders.Count > 0;
+        bool folderHasWarning = SelectedDriveFolder?.HasAccessWarning == true;
+        ShowDriveFolderWarningButton.Visibility = folderHasWarning ? Visibility.Visible : Visibility.Collapsed;
+        ShowDriveFolderWarningButton.IsEnabled = ready && folderHasWarning;
         UpdateDriveFolderOfflineControls(ready);
         DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
         UpdateDriveAlbumOfflineControls(ready);

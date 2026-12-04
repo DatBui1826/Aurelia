@@ -38,6 +38,9 @@
                 <ComboBox x:Name="DriveFolderFilterBox" HorizontalAlignment="Stretch" Visibility="Collapsed" IsEnabled="False"
                     PlaceholderText="Tất cả thư mục" DisplayMemberPath="DisplayLabel" SelectionChanged="DriveFolderChanged"
                     AutomationProperties.Name="Lọc theo thư mục Drive" />
+                <Button x:Name="ShowDriveFolderWarningButton" Content="Xem cảnh báo"
+                    AutomationProperties.Name="Xem cảnh báo của thư mục đang chọn"
+                    Click="ShowDriveFolderWarningClicked" Visibility="Collapsed" IsEnabled="False" />
                 <Grid x:Name="DriveFolderOfflineSummary" Visibility="Collapsed" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
