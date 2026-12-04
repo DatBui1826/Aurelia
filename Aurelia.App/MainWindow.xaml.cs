@@ -233,7 +233,7 @@ public sealed partial class MainWindow : Window
         AudioOutputButton.IsEnabled = ready;
         ExclusiveCheck.IsEnabled = ready;
         ExclusiveCheck.IsChecked = _player.PreferExclusive;
-        PlayButton.IsEnabled = ready && _player.Track is not null;
+        PlayButton.IsEnabled = !_busy && (_driveCancellation is null || _savingDriveAlbum) && _player.Track is not null;
         Timeline.IsEnabled = PlayButton.IsEnabled;
         EqConfigureButton.IsEnabled = ready;
         EqToggleButton.IsEnabled = ready && _eqSelection.Current.Settings is not null;

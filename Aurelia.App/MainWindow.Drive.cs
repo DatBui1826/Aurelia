@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     private CancellationTokenSource? _driveCancellation;
     private bool _libraryLoading = true;
     private bool _driveConnected;
+    private bool _savingDriveAlbum;
     private DriveTrack? _loadingDriveTrack;
     private DrivePlaybackQueue? _driveQueue;
     private DriveCache.CachedTrack? _playingCacheFile;
@@ -286,7 +287,8 @@ public sealed partial class MainWindow
         });
     }
 
-    private async Task RunDriveAsync(string initialStatus, Func<IProgress<string>, CancellationToken, Task> command)
+    private async Task RunDriveAsync(string initialStatus, Func<IProgress<string>, CancellationToken, Task> command,
+        bool savingAlbum = false)
     {
         if (_closing || _busy || _libraryLoading || _driveCancellation is not null)
         {
@@ -295,8 +297,12 @@ public sealed partial class MainWindow
 
         using var cancellation = new CancellationTokenSource();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        if (!savingAlbum)
+        {
+            timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        }
         _driveCancellation = cancellation;
+        _savingDriveAlbum = savingAlbum;
         _seekTimer.Stop();
         UpdateEnabled();
         ShowDriveStatus(InfoBarSeverity.Informational, initialStatus);
@@ -346,6 +352,7 @@ public sealed partial class MainWindow
         {
             _loadingDriveTrack = null;
             _driveCancellation = null;
+            _savingDriveAlbum = false;
             if (!_closing)
             {
                 DriveProgress.Visibility = Visibility.Collapsed;
@@ -369,6 +376,8 @@ public sealed partial class MainWindow
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
         DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
+        DriveAlbumOfflineButton.Visibility = SelectedDriveAlbum?.Id is not null ? Visibility.Visible : Visibility.Collapsed;
+        DriveAlbumOfflineButton.IsEnabled = ready;
         DrivePinnedOnlyCheck.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;
         DriveQueueCheck.IsEnabled = ready && (DriveTracks.Items.Count > 0 || DriveQueueCheck.IsChecked == true);
         ReconnectDriveButton.IsEnabled = ready;

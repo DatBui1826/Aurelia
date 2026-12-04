@@ -116,7 +116,7 @@ public sealed partial class MainWindow
         _applyingDriveFilter = true;
         try
         {
-            DriveAlbumId? album = (DriveAlbumFilterBox.SelectedItem as DriveAlbum)?.Id;
+            DriveAlbumId? album = SelectedDriveAlbum?.Id;
             if (refreshAlbums)
             {
                 DriveAlbum[] albums = [new(null, "Tất cả album"), .. _driveLibrary.Albums];

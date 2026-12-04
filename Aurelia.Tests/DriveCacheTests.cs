@@ -263,6 +263,85 @@ public sealed class DriveCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task KeepingAnAlbumReusesTheCacheAndContinuesPastAFileThatLostAccess()
+    {
+        var cached = Track("cached");
+        var unavailable = Track("missing");
+        var later = Track("later");
+        var cache = new DriveCache(CachePath);
+        using (await DownloadAsync(cache, cached)) { }
+        using var handler = new AlbumHttp(_audio, [cached, later]);
+        using var http = new HttpClient(handler);
+        var playback = CreateAlbumPlayback(cache, http, [cached, unavailable, later]);
+        var progress = new List<double>();
+
+        var result = await playback.KeepAlbumOfflineAsync([cached, unavailable, later], (_, _) => { },
+            new InlineProgress<double>(progress.Add), CancellationToken.None);
+
+        Assert.Equal(2, result.Saved);
+        Assert.Equal(1, result.Unavailable);
+        Assert.Equal(unavailable.Name, result.FirstUnavailable);
+        Assert.Equal([later.FileId], handler.Downloads);
+        Assert.Equal(100, progress[^1]);
+        var reopened = new DriveCache(CachePath);
+        Assert.Equal(cached, reopened.GetPinnedTrack(cached));
+        Assert.Equal(later, reopened.GetPinnedTrack(later));
+        Assert.Null(reopened.GetPinnedTrack(unavailable));
+        Assert.Null(new DriveLibrary(LibraryPath).FindOfflineTrack(unavailable));
+    }
+
+    [Fact]
+    public async Task CancellingAnAlbumKeepsFinishedTracksAndRetryOnlyDownloadsTheMissingTrack()
+    {
+        var first = Track("first");
+        var second = Track("second");
+        var cache = new DriveCache(CachePath);
+        using var handler = new AlbumHttp(_audio, [first, second]);
+        using var http = new HttpClient(handler);
+        var playback = CreateAlbumPlayback(cache, http, [first, second]);
+        using var cancellation = new CancellationTokenSource();
+        var cancelDuringSecond = new InlineProgress<double>(percent =>
+        {
+            if (percent is > 50 and < 100)
+            {
+                cancellation.Cancel();
+            }
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => playback.KeepAlbumOfflineAsync([first, second],
+            (_, _) => { }, cancelDuringSecond, cancellation.Token));
+        Assert.Equal(first, cache.GetPinnedTrack(first));
+        Assert.Null(cache.GetPinnedTrack(second));
+        Assert.Empty(Directory.EnumerateFiles(CachePath, "*.part"));
+
+        handler.Downloads.Clear();
+        var retried = await playback.KeepAlbumOfflineAsync([first, second], (_, _) => { }, _progress, CancellationToken.None);
+        Assert.Equal(2, retried.Saved);
+        Assert.Equal([second.FileId], handler.Downloads);
+        Assert.Equal(second, cache.GetPinnedTrack(second));
+    }
+
+    [Fact]
+    public async Task AnAlbumThatExceedsTheCacheBudgetKeepsTheTracksAlreadySaved()
+    {
+        var first = Track("first");
+        var second = Track("second");
+        var cache = new DriveCache(CachePath, maxBytes: _audio.Length);
+        using var handler = new AlbumHttp(_audio, [first, second]);
+        using var http = new HttpClient(handler);
+        var playback = CreateAlbumPlayback(cache, http, [first, second]);
+
+        var error = await Assert.ThrowsAsync<DriveException>(() => playback.KeepAlbumOfflineAsync([first, second],
+            (_, _) => { }, _progress, CancellationToken.None));
+
+        Assert.Contains("Bộ nhớ đệm đang đầy", error.Message);
+        Assert.Equal([first.FileId], handler.Downloads);
+        Assert.Equal(first, cache.GetPinnedTrack(first));
+        Assert.Null(cache.GetPinnedTrack(second));
+        Assert.Equal(_audio.Length, cache.Measure().Bytes);
+    }
+
+    [Fact]
     public async Task CacheFullOfOpenFilesRejectsAnotherDownloadAndKeepsTheOpenFile()
     {
         var cache = new DriveCache(CachePath, maxBytes: _audio.Length);
@@ -305,6 +384,17 @@ public sealed class DriveCacheTests : IDisposable
         Assert.Equal(_audio, File.ReadAllBytes(retried.Path));
     }
 
+    private DrivePlayback CreateAlbumPlayback(DriveCache cache, HttpClient http, DriveTrack[] tracks)
+    {
+        var library = new DriveLibrary(LibraryPath);
+        library.Save(tracks);
+        string credentials = Path.Combine(_directory.FullName, "test-oauth.json");
+        File.WriteAllText(credentials, """{"installed":{"client_id":"test-client"}}""");
+        var connection = new DriveConnectionStore(Path.Combine(_directory.FullName, "connection.bin"));
+        connection.Save(new DriveConnection("test-client", tracks[0].AccountId, "test-refresh"));
+        return new DrivePlayback(new DriveClient(credentials, connection, http), library, cache);
+    }
+
     private DriveTrack Track(string id)
     {
         string checksum = Convert.ToHexString(MD5.HashData(_audio));
@@ -336,6 +426,38 @@ public sealed class DriveCacheTests : IDisposable
     }
 
     public void Dispose() => _directory.Delete(recursive: true);
+
+    private sealed class AlbumHttp(byte[] audio, DriveTrack[] available) : HttpMessageHandler
+    {
+        public List<string> Downloads { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var uri = request.RequestUri!;
+            if (uri.Host == "oauth2.googleapis.com")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = JsonContent.Create(new { access_token = "test-token", expires_in = 3600 }) });
+            }
+
+            var track = available.SingleOrDefault(track => uri.Segments[^1] == track.FileId);
+            if (track is null)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+            if (uri.Query.Contains("alt=media", StringComparison.Ordinal))
+            {
+                Downloads.Add(track.FileId);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(audio) });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { name = track.Name, size = track.Size.ToString(CultureInfo.InvariantCulture),
+                    md5Checksum = track.Md5, capabilities = new { canDownload = true } })
+            });
+        }
+    }
 
     private sealed class OfflineHttp(DriveTrack? availableMetadata) : HttpMessageHandler
     {

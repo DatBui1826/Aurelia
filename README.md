@@ -121,6 +121,8 @@ Thư viện và các bài đã tải nằm trong `%LOCALAPPDATA%\Aurelia` và đ
 
 Chọn một bài rồi bấm **Giữ ngoại tuyến** để lưu bản nghe mà không cần phát. Nếu đã tải bài, Aurelia dùng bản đang có. Khi tải phiên bản mới, bộ nhớ đệm cần đủ chỗ cho cả hai bản đến lúc tải xong. Sau đó đánh dấu ngoại tuyến chuyển sang bản mới. Nếu mạng mất trước đó, Aurelia có thể phát bản đã giữ của tài khoản đang kết nối. Bấm **Bỏ giữ ngoại tuyến** để cho phép dọn bản tải khi cần chỗ.
 
+Chọn một album rồi bấm **Giữ album ngoại tuyến** để lưu các bài Aurelia đã nhận diện trong album, kể cả khi đang dùng ô tìm kiếm hoặc bộ lọc ngoại tuyến. Aurelia hiển thị tiến độ toàn album và báo nếu bài nào đã mất quyền truy cập. Nếu bấm **Hủy** hoặc hết chỗ, các bài đã lưu hoàn chỉnh vẫn được giữ. Khi thử lại, Aurelia dùng lại bản đã tải nếu phiên bản vẫn còn phù hợp.
+
 Khi có mạng, Aurelia kiểm tra lại quyền truy cập và phiên bản file trước khi phát. Nếu không kết nối được với Google, bạn có thể nghe bản đã tải của tài khoản Drive đang kết nối và xem lời đã lưu trên máy. Nếu Google báo file đã xóa hoặc mất quyền, cần cấp lại quyền hoặc chọn lại file để nghe từ Drive hay từ bộ nhớ đệm.
 
 Aurelia lưu kết nối Drive bằng mã hóa theo tài khoản Windows. Nếu Google báo quyền đã hết hạn hoặc bạn cần đổi tài khoản, bấm **Kết nối lại**. **Ngắt kết nối** xóa thông tin đăng nhập đã lưu trên máy và giữ danh sách bài. Khi dự án Google dùng **External / Testing**, bạn có thể cần kết nối lại sau 7 ngày.
