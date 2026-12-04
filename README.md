@@ -115,6 +115,8 @@ Khi chọn thư mục, Aurelia nhập thông tin các FLAC nằm trực tiếp t
 
 Bấm **Cập nhật thư mục** để kiểm tra các thư mục đã ghi nhớ của tài khoản Drive đang kết nối. Aurelia hiện số bài mới và số bài có thông tin thay đổi. Các mục vắng trong kết quả vẫn nằm trong thư viện. Aurelia tải nội dung FLAC khi bạn phát hoặc giữ ngoại tuyến. Với thư mục đã nhập từ bản cũ, hãy chọn lại thư mục một lần để Aurelia ghi nhớ.
 
+Mở mũi tên cạnh **Cập nhật thư mục** rồi chọn **Quản lý thư mục** để xem các thư mục đang theo dõi. Chọn một thư mục rồi bấm **Cập nhật đã chọn** hoặc **Bỏ theo dõi**. Bỏ theo dõi chỉ gỡ thư mục khỏi các lần cập nhật tiếp theo. Các bài đã nhập và bản giữ ngoại tuyến vẫn dùng được theo quyền truy cập hiện tại. Bạn có thể chọn lại thư mục qua Google Picker để theo dõi tiếp.
+
 Dùng ô tìm kiếm trong thư viện để tìm theo tên file, tiêu đề, nghệ sĩ hoặc album, kể cả khi mất mạng. Bạn có thể gõ tiếng Việt có dấu hoặc không dấu. Aurelia đọc và lưu tag khi chuẩn bị một FLAC để phát hoặc giữ ngoại tuyến. Bài chưa có tag vẫn hiện theo tên file. Di chuột lên một dòng để xem tên file gốc. Bật **Chỉ bài đã giữ ngoại tuyến** để thu hẹp danh sách và kết hợp với ô tìm kiếm.
 
 Mở danh sách **Tất cả album** để chọn một album từ tag đã lưu. Aurelia nhóm theo tên album và nghệ sĩ album trong cùng tài khoản Drive. Nếu thiếu nghệ sĩ album, ứng dụng dùng nghệ sĩ của bài. Bài có số track được xếp trước theo đĩa và số track. Bài thiếu số track xếp sau theo tên file. Có thể dùng ô tìm kiếm, bộ lọc ngoại tuyến và **Phát liên tiếp** ngay trong album. Với bài từng được lưu tag ở bản cũ, Aurelia bổ sung các tag mới ở lần chuẩn bị phát hoặc giữ ngoại tuyến tiếp theo.

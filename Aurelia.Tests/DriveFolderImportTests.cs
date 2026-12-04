@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Aurelia.App.Drive;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace Aurelia.Tests;
@@ -171,19 +172,80 @@ public sealed class DriveFolderImportTests : IDisposable
         var folders = reopened.ListFolders(accountId);
         Assert.Equal(2, folders.Count);
         var result = await savedConnection.RefreshFoldersAsync(accountId, folders, new Progress<string>(), CancellationToken.None);
-        var changes = reopened.Save(result.Tracks, result.Folders, CancellationToken.None);
+        var changes = reopened.SaveFolderRefresh(result.Folders, CancellationToken.None);
 
         Assert.Equal(1, result.Unavailable);
-        Assert.Equal(1, changes.Added);
-        Assert.Equal(1, changes.Updated);
-        Assert.Equal("Tên mới", Assert.Single(result.Folders).Name);
+        Assert.Equal(1, changes.Tracks.Added);
+        Assert.Equal(1, changes.Tracks.Updated);
+        Assert.Equal("Tên mới", Assert.Single(result.Folders).Folder.Name);
         Assert.Contains(reopened.ListFolders("test-account"), folder => folder.FolderId == "missing");
         Assert.Equal("Tên cũ", Assert.Single(reopened.ListFolders("other-account")).Name);
         Assert.Contains(reopened.List(), row => row.Track.FileId == "missing-file");
         var changedTrack = Assert.Single(reopened.List(), row => row.Track.FileId == "renamed").Track;
         Assert.Equal("Tên bài mới.flac", changedTrack.Name);
         Assert.Equal("900150983CD24FB0D6963F7D28E17F72", changedTrack.Revision);
-        Assert.Equal(new DriveLibrary.TrackChanges(0, 0), reopened.Save(result.Tracks, result.Folders, CancellationToken.None));
+        Assert.Equal(new DriveLibrary.TrackChanges(0, 0), reopened.SaveFolderRefresh(result.Folders, CancellationToken.None).Tracks);
+    }
+
+    [Fact]
+    public void ForgettingASelectedFolderKeepsTheTracksAndRejectsAnInFlightRefreshOfThatFolder()
+    {
+        string database = Path.Combine(_directory.FullName, "library.db");
+        var library = new DriveLibrary(database);
+        var selected = new DriveFolder("account", "selected", "Nhạc cũ");
+        var other = new DriveFolder("account", "other", selected.Name);
+        var differentAccount = selected with { AccountId = "account-b" };
+        var track = new DriveTrack("account", "song", "Bài cũ.flac", 128, "v1", null);
+        library.Save([track], [selected, other, differentAccount], CancellationToken.None);
+        var saved = library.ListFolders("account").ToDictionary(folder => folder.FolderId);
+        selected = saved[selected.FolderId];
+        other = saved[other.FolderId];
+        differentAccount = Assert.Single(library.ListFolders("account-b"));
+
+        Assert.True(library.ForgetFolder(selected));
+        Assert.False(library.ForgetFolder(selected));
+        var reopened = new DriveLibrary(database);
+        var refresh = reopened.SaveFolderRefresh([
+            new(selected with { Name = "Tên mới" }, [track with { Name = "Lần quét cũ.flac" }]),
+            new(other, [track with { FileId = "other-song", Name = "Bài mới.flac" }])
+        ], CancellationToken.None);
+
+        Assert.Equal(1, refresh.Checked);
+        Assert.Equal(new DriveLibrary.TrackChanges(1, 0), refresh.Tracks);
+        Assert.Equal(other, Assert.Single(reopened.ListFolders("account")));
+        Assert.Equal(differentAccount, Assert.Single(reopened.ListFolders("account-b")));
+        Assert.Contains(reopened.List(), row => row.Track == track);
+    }
+
+    [Fact]
+    public void ARefreshFromBeforeForgettingCannotUpdateTheSameFolderAfterItIsTrackedAgain()
+    {
+        string database = Path.Combine(_directory.FullName, "library.db");
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString()))
+        {
+            connection.Open();
+            using var legacy = connection.CreateCommand();
+            legacy.CommandText = """
+                CREATE TABLE drive_folders (account_id TEXT NOT NULL, folder_id TEXT NOT NULL, name TEXT NOT NULL,
+                    PRIMARY KEY (account_id, folder_id));
+                INSERT INTO drive_folders VALUES ('account', 'folder', 'Tên cũ');
+                """;
+            legacy.ExecuteNonQuery();
+        }
+        var library = new DriveLibrary(database);
+        var selected = new DriveFolder("account", "folder", "Tên cũ");
+        var track = new DriveTrack("account", "song", "Bài cũ.flac", 128, "v1", null);
+        library.Save([track], [selected], CancellationToken.None);
+        var oldSelection = Assert.Single(library.ListFolders("account"));
+        Assert.True(library.ForgetFolder(oldSelection));
+        library.Save([track with { Revision = "v2" }], [selected with { Name = "Tên mới" }], CancellationToken.None);
+
+        var stale = library.SaveFolderRefresh([new(oldSelection, [track])], CancellationToken.None);
+
+        Assert.Equal(0, stale.Checked);
+        Assert.False(library.ForgetFolder(oldSelection));
+        Assert.Equal("Tên mới", Assert.Single(library.ListFolders("account")).Name);
+        Assert.Equal("v2", Assert.Single(library.List()).Track.Revision);
     }
 
     [Fact]
@@ -193,6 +255,7 @@ public sealed class DriveFolderImportTests : IDisposable
         var folder = new DriveFolder("account", "folder", "Tên cũ");
         var track = new DriveTrack("account", "existing", "Bài cũ.flac", 128, "v1", null);
         library.Save([track], [folder], CancellationToken.None);
+        folder = Assert.Single(library.ListFolders("account"));
         using var cancellation = new CancellationTokenSource();
 
         Assert.Throws<OperationCanceledException>(() => library.Save(ChangedTracks(), [folder with { Name = "Tên mới" }], cancellation.Token));

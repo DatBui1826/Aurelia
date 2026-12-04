@@ -102,43 +102,6 @@ public sealed partial class MainWindow
         });
     }
 
-    private async void RefreshDriveFoldersClicked(object sender, RoutedEventArgs args)
-    {
-        await RunDriveAsync("Đang chuẩn bị cập nhật thư mục Google Drive…", async (status, cancellationToken) =>
-        {
-            string? accountId = await Task.Run(_drive.GetConnectedAccountId, cancellationToken);
-            if (accountId is null)
-            {
-                _driveConnected = false;
-                ShowDriveStatus(InfoBarSeverity.Warning, "Hãy bấm Kết nối lại để cập nhật thư mục Google Drive.");
-                return;
-            }
-
-            var folders = await Task.Run(() => _library.ListFolders(accountId), cancellationToken);
-            if (folders.Count == 0)
-            {
-                ShowDriveStatus(InfoBarSeverity.Informational, "Tài khoản này chưa có thư mục đã lưu. Bấm Thêm từ Google Drive rồi chọn thư mục.");
-                return;
-            }
-
-            var result = await _drive.RefreshFoldersAsync(accountId, folders, status, cancellationToken);
-            var changes = result.Folders.Count == 0 ? default :
-                await Task.Run(() => _library.Save(result.Tracks, result.Folders, cancellationToken), cancellationToken);
-            if (changes.Added > 0 || changes.Updated > 0)
-            {
-                await RefreshLibraryAsync();
-            }
-
-            string message = $"Đã kiểm tra {result.Folders.Count}/{folders.Count} thư mục với quyền hiện tại. " +
-                $"Thêm {changes.Added} bài mới, cập nhật {changes.Updated} bài.";
-            if (result.Unavailable > 0)
-            {
-                message += $" Có {result.Unavailable} thư mục không còn truy cập được.";
-            }
-            ShowDriveStatus(result.Unavailable == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message);
-        }, allowPlaybackControls: true);
-    }
-
     private async void PlayDriveClicked(object sender, RoutedEventArgs args)
     {
         if (SelectedDriveTrack is not { } selected)

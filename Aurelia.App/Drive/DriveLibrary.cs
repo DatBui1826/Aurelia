@@ -5,7 +5,8 @@ namespace Aurelia.App.Drive;
 
 internal readonly record struct DriveTrackId(string AccountId, string FileId);
 
-internal sealed record DriveFolder(string AccountId, string FolderId, string Name);
+internal sealed record DriveFolder(string AccountId, string FolderId, string Name, string TrackingId = "");
+internal sealed record DriveFolderListing(DriveFolder Folder, IReadOnlyList<DriveTrack> Tracks);
 
 internal sealed record DriveTrack(string AccountId, string FileId, string Name, long Size, string Revision, string? Md5)
 {
@@ -22,20 +23,37 @@ internal sealed record DriveLibraryEntry(DriveTrack Track, AudioFileTags? Tags =
 internal sealed class DriveLibrary(string path)
 {
     internal readonly record struct TrackChanges(int Added, int Updated);
+    internal readonly record struct FolderRefreshChanges(int Checked, TrackChanges Tracks);
 
     public IReadOnlyList<DriveFolder> ListFolders(string accountId)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT folder_id, name FROM drive_folders WHERE account_id = $account ORDER BY name COLLATE NOCASE, folder_id";
+        command.CommandText = """
+            SELECT folder_id, name, tracking_id FROM drive_folders
+            WHERE account_id = $account ORDER BY name COLLATE NOCASE, folder_id
+            """;
         command.Parameters.AddWithValue("$account", accountId);
         using var reader = command.ExecuteReader();
         var folders = new List<DriveFolder>();
         while (reader.Read())
         {
-            folders.Add(new DriveFolder(accountId, reader.GetString(0), reader.GetString(1)));
+            folders.Add(new DriveFolder(accountId, reader.GetString(0), reader.GetString(1), reader.GetString(2)));
         }
         return folders;
+    }
+
+    public bool ForgetFolder(DriveFolder folder, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM drive_folders WHERE account_id = $account AND folder_id = $folder AND tracking_id = $tracking";
+        command.Parameters.AddWithValue("$account", folder.AccountId);
+        command.Parameters.AddWithValue("$folder", folder.FolderId);
+        command.Parameters.AddWithValue("$tracking", folder.TrackingId);
+        cancellationToken.ThrowIfCancellationRequested();
+        return command.ExecuteNonQuery() > 0;
     }
 
     public IReadOnlyList<DriveLibraryEntry> List()
@@ -163,6 +181,65 @@ internal sealed class DriveLibrary(string path)
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        var changes = SaveTracks(connection, transaction, tracks, cancellationToken);
+        SaveFolders(connection, transaction, folders, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return changes;
+    }
+
+    public FolderRefreshChanges SaveFolderRefresh(IReadOnlyList<DriveFolderListing> listings, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (listings.Count == 0)
+        {
+            return default;
+        }
+
+        using var connection = Open();
+        // Hold the write lock while checking which folders are still tracked and applying their results.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT name FROM drive_folders WHERE account_id = $account AND folder_id = $folder AND tracking_id = $tracking
+            """;
+        var account = command.Parameters.Add("$account", SqliteType.Text);
+        var folderId = command.Parameters.Add("$folder", SqliteType.Text);
+        var tracking = command.Parameters.Add("$tracking", SqliteType.Text);
+        int checkedFolders = 0;
+        var renamed = new List<DriveFolder>();
+        var tracks = new List<DriveTrack>();
+        foreach (var listing in listings)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var folder = listing.Folder;
+            account.Value = folder.AccountId;
+            folderId.Value = folder.FolderId;
+            tracking.Value = folder.TrackingId;
+            if (command.ExecuteScalar() is not string savedName)
+            {
+                continue;
+            }
+
+            checkedFolders++;
+            tracks.AddRange(listing.Tracks);
+            if (savedName != folder.Name)
+            {
+                renamed.Add(folder);
+            }
+        }
+
+        var changes = SaveTracks(connection, transaction, tracks.DistinctBy(track => track.Id), cancellationToken);
+        SaveFolders(connection, transaction, renamed, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return new FolderRefreshChanges(checkedFolders, changes);
+    }
+
+    private static TrackChanges SaveTracks(SqliteConnection connection, SqliteTransaction transaction,
+        IEnumerable<DriveTrack> tracks, CancellationToken cancellationToken)
+    {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -209,9 +286,6 @@ internal sealed class DriveLibrary(string path)
             }
         }
 
-        SaveFolders(connection, transaction, folders, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        transaction.Commit();
         return new TrackChanges(added, updated);
     }
 
@@ -226,7 +300,7 @@ internal sealed class DriveLibrary(string path)
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO drive_folders (account_id, folder_id, name) VALUES ($account, $folder, $name)
+            INSERT INTO drive_folders (account_id, folder_id, name, tracking_id) VALUES ($account, $folder, $name, lower(hex(randomblob(16))))
             ON CONFLICT (account_id, folder_id) DO UPDATE SET name = excluded.name WHERE drive_folders.name IS NOT excluded.name
             """;
         var account = command.Parameters.Add("$account", SqliteType.Text);
@@ -296,6 +370,7 @@ internal sealed class DriveLibrary(string path)
                 );
                 CREATE TABLE IF NOT EXISTS drive_folders (
                     account_id TEXT NOT NULL, folder_id TEXT NOT NULL, name TEXT NOT NULL,
+                    tracking_id TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY (account_id, folder_id)
                 );
                 CREATE TABLE IF NOT EXISTS drive_audio_tags (
@@ -310,6 +385,7 @@ internal sealed class DriveLibrary(string path)
                 );
                 """;
             command.ExecuteNonQuery();
+            EnsureFolderTrackingColumn(connection);
             return connection;
         }
         catch
@@ -317,5 +393,24 @@ internal sealed class DriveLibrary(string path)
             connection.Dispose();
             throw;
         }
+    }
+
+    private static void EnsureFolderTrackingColumn(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM pragma_table_info('drive_folders') WHERE name = 'tracking_id'";
+        if (command.ExecuteScalar() is not null)
+        {
+            return;
+        }
+
+        using var transaction = connection.BeginTransaction(deferred: false);
+        command.Transaction = transaction;
+        if (command.ExecuteScalar() is null)
+        {
+            command.CommandText = "ALTER TABLE drive_folders ADD COLUMN tracking_id TEXT NOT NULL DEFAULT ''";
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 }

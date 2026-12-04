@@ -1,0 +1,156 @@
+using Aurelia.App.Drive;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Aurelia.App;
+
+public sealed partial class MainWindow
+{
+    private enum FolderAction { Cancel, RefreshAll, RefreshSelected, Forget }
+
+    private async void RefreshDriveFoldersClicked(SplitButton sender, SplitButtonClickEventArgs args)
+    {
+        await RunDriveAsync("Đang chuẩn bị cập nhật thư mục Google Drive…", async (status, cancellationToken) =>
+        {
+            if (await LoadTrackedDriveFoldersAsync(cancellationToken) is { } saved)
+            {
+                await RefreshDriveFoldersAsync(saved.AccountId, saved.Folders, status, cancellationToken);
+            }
+        }, allowPlaybackControls: true);
+    }
+
+    private async void ManageDriveFoldersClicked(object sender, RoutedEventArgs args)
+    {
+        (string AccountId, IReadOnlyList<DriveFolder> Folders)? saved = null;
+        await RunDriveAsync("Đang đọc thư mục đã lưu…", async (_, cancellationToken) =>
+        {
+            saved = await LoadTrackedDriveFoldersAsync(cancellationToken);
+            if (saved is not null && !_closing)
+            {
+                DriveNotice.IsOpen = false;
+            }
+        }, allowPlaybackControls: true);
+        if (saved is not { } snapshot || _closing || Content.XamlRoot is not { } root)
+        {
+            return;
+        }
+
+        var (action, selected) = await ShowDriveFoldersAsync(root, snapshot.Folders);
+        if (action == FolderAction.Cancel || _closing)
+        {
+            return;
+        }
+        if (_busy || _driveCancellation is not null)
+        {
+            ShowDriveStatus(InfoBarSeverity.Informational, "Hãy đợi thao tác hiện tại hoàn tất rồi thử lại.");
+            return;
+        }
+
+        string initialStatus = action == FolderAction.Forget ? "Đang bỏ theo dõi thư mục…" : "Đang chuẩn bị cập nhật thư mục…";
+        await RunDriveAsync(initialStatus, async (status, cancellationToken) =>
+        {
+            if (await Task.Run(_drive.GetConnectedAccountId, cancellationToken) != snapshot.AccountId)
+            {
+                ShowDriveStatus(InfoBarSeverity.Warning, "Tài khoản Drive đã đổi. Hãy mở lại Quản lý thư mục.");
+                return;
+            }
+            if (action == FolderAction.Forget && selected is not null)
+            {
+                bool removed = await Task.Run(() => _library.ForgetFolder(selected, cancellationToken), cancellationToken);
+                ShowDriveStatus(InfoBarSeverity.Informational, removed ? $"Đã bỏ theo dõi thư mục {selected.Name}." :
+                    "Danh sách theo dõi đã thay đổi. Hãy mở lại Quản lý thư mục.");
+                return;
+            }
+            IReadOnlyList<DriveFolder> folders = action == FolderAction.RefreshSelected && selected is not null ? [selected] : snapshot.Folders;
+            await RefreshDriveFoldersAsync(snapshot.AccountId, folders, status, cancellationToken);
+        }, allowPlaybackControls: true);
+    }
+
+    private async Task<(string AccountId, IReadOnlyList<DriveFolder> Folders)?> LoadTrackedDriveFoldersAsync(
+        CancellationToken cancellationToken)
+    {
+        string? accountId = await Task.Run(_drive.GetConnectedAccountId, cancellationToken);
+        if (accountId is null)
+        {
+            _driveConnected = false;
+            ShowDriveStatus(InfoBarSeverity.Warning, "Hãy bấm Kết nối lại để quản lý thư mục Google Drive.");
+            return null;
+        }
+
+        var folders = await Task.Run(() => _library.ListFolders(accountId), cancellationToken);
+        if (folders.Count == 0)
+        {
+            ShowDriveStatus(InfoBarSeverity.Informational, "Tài khoản này chưa có thư mục đã lưu. Bấm Thêm từ Google Drive rồi chọn thư mục.");
+            return null;
+        }
+        return (accountId, folders);
+    }
+
+    private async Task RefreshDriveFoldersAsync(string accountId, IReadOnlyList<DriveFolder> folders, IProgress<string> status,
+        CancellationToken cancellationToken)
+    {
+        var result = await _drive.RefreshFoldersAsync(accountId, folders, status, cancellationToken);
+        var changes = await Task.Run(() => _library.SaveFolderRefresh(result.Folders, cancellationToken), cancellationToken);
+        if (changes.Checked > 0)
+        {
+            await RefreshLibraryAsync();
+        }
+
+        string message = $"Đã kiểm tra {changes.Checked}/{folders.Count} thư mục với quyền hiện tại. " +
+            $"Thêm {changes.Tracks.Added} bài mới, cập nhật {changes.Tracks.Updated} bài.";
+        if (result.Unavailable > 0)
+        {
+            message += $" Có {result.Unavailable} thư mục không còn truy cập được.";
+        }
+        int forgotten = result.Folders.Count - changes.Checked;
+        if (forgotten > 0)
+        {
+            message += $" Đã bỏ qua kết quả cũ của {forgotten} thư mục có trạng thái theo dõi đã đổi.";
+        }
+        ShowDriveStatus(changes.Checked == folders.Count ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message);
+    }
+
+    private static async Task<(FolderAction Action, DriveFolder? Folder)> ShowDriveFoldersAsync(XamlRoot root,
+        IReadOnlyList<DriveFolder> folders)
+    {
+        var list = new ListView { MaxHeight = 260, SelectionMode = ListViewSelectionMode.Single };
+        AutomationProperties.SetName(list, "Thư mục Drive đã theo dõi");
+        var duplicateNames = folders.GroupBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in folders)
+        {
+            string label = duplicateNames.Contains(folder.Name) ? $"{folder.Name} · {folder.FolderId}" : folder.Name;
+            list.Items.Add(new ListViewItem { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, Tag = folder });
+        }
+
+        var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(list);
+        body.Children.Add(forget);
+        body.Children.Add(new TextBlock { Text = "Bài đã nhập vẫn nằm trong thư viện khi bạn bỏ theo dõi thư mục.",
+            TextWrapping = TextWrapping.Wrap });
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root, Title = "Quản lý thư mục Drive", Content = body, PrimaryButtonText = "Cập nhật tất cả",
+            SecondaryButtonText = "Cập nhật đã chọn", IsSecondaryButtonEnabled = false,
+            CloseButtonText = "Đóng", DefaultButton = ContentDialogButton.Close
+        };
+
+        DriveFolder? SelectedFolder() => (list.SelectedItem as ListViewItem)?.Tag as DriveFolder;
+        list.SelectionChanged += (_, _) => forget.IsEnabled = dialog.IsSecondaryButtonEnabled = SelectedFolder() is not null;
+        DriveFolder? folderToForget = null;
+        forget.Click += (_, _) =>
+        {
+            folderToForget = SelectedFolder();
+            dialog.Hide();
+        };
+        var result = await dialog.ShowAsync();
+        return folderToForget is not null ? (FolderAction.Forget, folderToForget) : result switch
+        {
+            ContentDialogResult.Primary => (FolderAction.RefreshAll, null),
+            ContentDialogResult.Secondary when SelectedFolder() is { } selected => (FolderAction.RefreshSelected, selected),
+            _ => (FolderAction.Cancel, null)
+        };
+    }
+}
