@@ -117,6 +117,8 @@ Bấm **Cập nhật thư mục** để kiểm tra các thư mục đã ghi nh�
 
 Mở mũi tên cạnh **Cập nhật thư mục** rồi chọn **Quản lý thư mục** để xem các thư mục đang theo dõi. Chọn một thư mục rồi bấm **Cập nhật đã chọn** hoặc **Bỏ theo dõi**. Bỏ theo dõi chỉ gỡ thư mục khỏi các lần cập nhật tiếp theo. Các bài đã nhập và bản giữ ngoại tuyến vẫn dùng được theo quyền truy cập hiện tại. Bạn có thể chọn lại thư mục qua Google Picker để theo dõi tiếp.
 
+Bấm **Xem bài trong thư viện** để đóng hộp quản lý và lọc thư viện theo thư mục đang chọn, kể cả thư mục có cảnh báo. Aurelia dùng danh sách bài đã lưu và giữ các bộ lọc bài đang bật.
+
 Trong **Quản lý thư mục**, mỗi thư mục hiện thời điểm đọc thành công gần nhất theo giờ trên máy. Mốc này được lưu sau khi nhập hoặc cập nhật danh sách, kể cả khi không có bài mới. Nếu lần kiểm tra bị hủy hoặc thư mục tạm thời mất quyền truy cập, Aurelia giữ mốc cũ. Thư mục đã lưu ở phiên bản trước sẽ có mốc sau lần cập nhật thành công tiếp theo.
 
 Nếu Drive báo không đọc được một thư mục, **Quản lý thư mục** hiện cảnh báo cùng thời điểm kiểm tra. Danh sách bài và mốc thành công trước đó vẫn được giữ. Cảnh báo được lưu qua các lần mở app và tự biến mất khi thư mục được đọc thành công. Mất mạng, lỗi quyền của cả lượt kiểm tra hoặc thao tác hủy giữ nguyên trạng thái đã lưu.

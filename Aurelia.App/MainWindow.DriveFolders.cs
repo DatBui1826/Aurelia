@@ -11,7 +11,7 @@ namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
-    private enum FolderAction { Cancel, Refresh, RetryUnavailable, Forget }
+    private enum FolderAction { Cancel, Refresh, RetryUnavailable, Forget, ViewTracks }
 
     private async void RefreshDriveFoldersClicked(SplitButton sender, SplitButtonClickEventArgs args)
     {
@@ -76,10 +76,32 @@ public sealed partial class MainWindow
         {
             FolderAction.Forget => "Đang bỏ theo dõi thư mục…",
             FolderAction.RetryUnavailable => "Đang kiểm tra lại các thư mục có cảnh báo…",
+            FolderAction.ViewTracks => "Đang mở danh sách bài đã lưu…",
             _ => "Đang chuẩn bị cập nhật thư mục…"
         };
         await RunDriveAsync(initialStatus, async (status, cancellationToken) =>
         {
+            if (action == FolderAction.ViewTracks)
+            {
+                var target = targets[0];
+                var id = new DriveFolderId(target.AccountId, target.FolderId);
+                if (!_driveLibrary.Folders.Any(folder => folder.Id == id))
+                {
+                    await RefreshLibraryAsync();
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!_closing && _driveLibrary.Folders.FirstOrDefault(folder => folder.Id == id) is { } option)
+                {
+                    DriveNotice.IsOpen = false;
+                    DriveFolderFilterBox.SelectedItem = option;
+                    DriveFolderFilterBox.Focus(FocusState.Programmatic);
+                }
+                else
+                {
+                    ShowDriveStatus(InfoBarSeverity.Informational, "Thư mục này không còn trong bộ lọc thư viện.");
+                }
+                return;
+            }
             if (await Task.Run(_drive.GetConnectedAccountId, cancellationToken) != snapshot.AccountId)
             {
                 ShowDriveStatus(InfoBarSeverity.Warning, "Tài khoản Drive đã đổi. Hãy mở lại Quản lý thư mục.");
@@ -289,6 +311,7 @@ public sealed partial class MainWindow
         var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
         var openInDrive = new HyperlinkButton { Content = "Mở trên Google Drive", IsEnabled = false };
         var copyLink = new Button { Content = "Sao chép liên kết", IsEnabled = false };
+        var viewTracks = new Button { Content = "Xem bài trong thư viện", IsEnabled = false };
         var copyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(copyStatus, AutomationLiveSetting.Polite);
         var folderActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -299,6 +322,7 @@ public sealed partial class MainWindow
         body.Children.Add(filters);
         body.Children.Add(list);
         body.Children.Add(emptySearch);
+        body.Children.Add(viewTracks);
         body.Children.Add(folderActions);
         body.Children.Add(copyStatus);
         body.Children.Add(new TextBlock { Text = "Bài đã nhập vẫn nằm trong thư viện khi bạn bỏ theo dõi thư mục.",
@@ -314,7 +338,7 @@ public sealed partial class MainWindow
         list.SelectionChanged += (_, _) =>
         {
             var folder = SelectedFolder();
-            forget.IsEnabled = dialog.IsSecondaryButtonEnabled = folder is not null;
+            viewTracks.IsEnabled = forget.IsEnabled = dialog.IsSecondaryButtonEnabled = folder is not null;
             openInDrive.NavigateUri = folder?.BrowserUri;
             openInDrive.IsEnabled = copyLink.IsEnabled = openInDrive.NavigateUri is not null;
             copyStatus.Visibility = Visibility.Collapsed;
@@ -352,6 +376,12 @@ public sealed partial class MainWindow
             folderToForget = SelectedFolder();
             dialog.Hide();
         };
+        DriveFolder? folderToView = null;
+        viewTracks.Click += (_, _) =>
+        {
+            folderToView = SelectedFolder();
+            dialog.Hide();
+        };
 
         IReadOnlyList<DriveFolder>? warningsToRetry = null;
         if (unavailableCount > 0)
@@ -378,6 +408,10 @@ public sealed partial class MainWindow
         if (warningsToRetry is not null)
         {
             return (FolderAction.RetryUnavailable, warningsToRetry);
+        }
+        if (folderToView is not null)
+        {
+            return (FolderAction.ViewTracks, [folderToView]);
         }
         return folderToForget is not null ? (FolderAction.Forget, [folderToForget]) : result switch
         {
