@@ -23,6 +23,8 @@ Dùng .NET 10 SDK x64 trên Windows và chạy từ thư mục repo.
 
 Script tạo `Aurelia.App/bin/beta/Aurelia-Beta-Windows-x64.zip` và in mã SHA-256. Gói có sẵn runtime để mở `Aurelia/Aurelia.App.exe` sau khi giải nén. Dùng `-DotNetPath` nếu SDK nằm ngoài PATH hoặc `-NoRestore` nếu đã restore dự án. Để đính kèm bộ mẫu, truyền `-SamplesDirectory` trỏ tới thư mục có `Aurelia-beta-24-96.flac` và `Aurelia-beta-24-96.lrc`. [Các bước kiểm thử beta](docs/KIEM-THU.md)
 
+File `THONG-TIN-BAN-DUNG.json` trong ZIP ghi commit, trạng thái mã nguồn lúc bắt đầu đóng gói và phiên bản .NET đi kèm. Khi báo lỗi, gửi mã SHA-256 của ZIP cùng file này để xác định đúng bản chạy. Khi đóng gói từ mã nguồn tải về dạng ZIP, thông tin Git có giá trị `null`.
+
 ## Kiểm tra phát
 
 1. Mở lần lượt một FLAC stereo 16 bit / 44,1 kHz và một FLAC stereo 24 bit / 96 kHz. Mở thêm một WAV PCM nếu có.

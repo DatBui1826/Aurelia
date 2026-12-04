@@ -17,6 +17,10 @@ $sdkInfo = & $dotnet --info
 if ($LASTEXITCODE -ne 0 -or !($sdkInfo -match '^\s*RID:\s*win-x64\s*$')) {
     throw 'Use a Windows x64 installation of the .NET 10 SDK.'
 }
+$sdkVersion = & $dotnet --version
+if ($LASTEXITCODE -ne 0) {
+    throw 'Could not read the .NET SDK version.'
+}
 
 $shared = Join-Path $sdkRoot 'shared'
 $fxr = Join-Path $sdkRoot 'host/fxr'
@@ -45,6 +49,19 @@ if ($SamplesDirectory) {
         $sample = Join-Path $sampleRoot $name
         if (Test-Path -LiteralPath $sample -PathType Leaf) {
             $samples += $sample
+        }
+    }
+}
+
+$sourceCommit = $null
+$sourceModified = $null
+$git = Get-Command 'git.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($git -and (Test-Path -LiteralPath (Join-Path $repo '.git'))) {
+    $sourceCommit = & $git.Source --no-optional-locks -C $repo rev-parse --verify --quiet HEAD
+    if ($LASTEXITCODE -eq 0) {
+        $sourceStatus = & $git.Source --no-optional-locks -C $repo status --porcelain=v1 --untracked-files=normal
+        if ($LASTEXITCODE -eq 0) {
+            $sourceModified = [bool] $sourceStatus
         }
     }
 }
@@ -100,6 +117,15 @@ try {
     Copy-Item -LiteralPath $notices -Destination $runtimeRoot.FullName
 
     Copy-Item -LiteralPath (Join-Path $repo 'docs/KIEM-THU.md') -Destination $bundle.FullName
+    $buildInfo = [ordered] @{
+        platform = 'win-x64'
+        sourceCommit = $sourceCommit
+        sourceModified = $sourceModified
+        dotnetSdk = $sdkVersion
+        dotnetRuntime = $runtime.Name
+        includesSamples = $samples.Count -gt 0
+    }
+    [IO.File]::WriteAllText((Join-Path $bundle.FullName 'THONG-TIN-BAN-DUNG.json'), ($buildInfo | ConvertTo-Json))
     if ($samples.Count -gt 0) {
         $media = $bundle.CreateSubdirectory('Mau-thu')
         Copy-Item -LiteralPath $samples -Destination $media.FullName
