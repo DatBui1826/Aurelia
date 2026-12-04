@@ -210,9 +210,13 @@ public sealed partial class MainWindow
         }
 
         var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
+        var openInDrive = new HyperlinkButton { Content = "Mở trên Google Drive", IsEnabled = false };
+        var folderActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        folderActions.Children.Add(forget);
+        folderActions.Children.Add(openInDrive);
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(list);
-        body.Children.Add(forget);
+        body.Children.Add(folderActions);
         body.Children.Add(new TextBlock { Text = "Bài đã nhập vẫn nằm trong thư viện khi bạn bỏ theo dõi thư mục.",
             TextWrapping = TextWrapping.Wrap });
         var dialog = new ContentDialog
@@ -223,7 +227,13 @@ public sealed partial class MainWindow
         };
 
         DriveFolder? SelectedFolder() => (list.SelectedItem as ListViewItem)?.Tag as DriveFolder;
-        list.SelectionChanged += (_, _) => forget.IsEnabled = dialog.IsSecondaryButtonEnabled = SelectedFolder() is not null;
+        list.SelectionChanged += (_, _) =>
+        {
+            var folder = SelectedFolder();
+            forget.IsEnabled = dialog.IsSecondaryButtonEnabled = folder is not null;
+            openInDrive.NavigateUri = folder?.BrowserUri;
+            openInDrive.IsEnabled = openInDrive.NavigateUri is not null;
+        };
         DriveFolder? folderToForget = null;
         forget.Click += (_, _) =>
         {

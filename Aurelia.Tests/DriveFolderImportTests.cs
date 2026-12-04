@@ -13,6 +13,37 @@ public sealed class DriveFolderImportTests : IDisposable
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("Aurelia.FolderImport.");
 
     [Fact]
+    public void ATrackedFolderWithAnAccessWarningStillHasALinkToItsOwnDriveId()
+    {
+        string database = Path.Combine(_directory.FullName, "library.db");
+        var library = new DriveLibrary(database);
+        var first = new DriveFolder("account", "1A_bc-01", "Nhạc");
+        var second = new DriveFolder("account", "1A_bc-02", "Nhạc");
+        library.SaveImport([], [new(first, []), new(second, [])], CancellationToken.None);
+        var tracked = Assert.Single(library.ListFolders(first.AccountId), folder => folder.FolderId == first.FolderId);
+        library.SaveFolderRefresh([], CancellationToken.None, [tracked]);
+
+        var snapshot = new DriveLibrary(database).ListFolders(first.AccountId);
+        var warned = Assert.Single(snapshot, folder => folder.LastUnavailableCheckUtc.HasValue);
+        var other = Assert.Single(snapshot, folder => folder.LastUnavailableCheckUtc is null);
+
+        Assert.Equal("https://drive.google.com/drive/folders/1A_bc-01", warned.BrowserUri?.AbsoluteUri);
+        Assert.Equal("https://drive.google.com/drive/folders/1A_bc-02", other.BrowserUri?.AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("..")]
+    [InlineData("id/other")]
+    [InlineData("id%2fother")]
+    [InlineData("id?other=1")]
+    [InlineData("https://example.test/")]
+    public void AnInvalidFolderIdCannotBeUsedAsABrowserLink(string id)
+    {
+        Assert.Null(new DriveFolder("account", id, "Tên thư mục").BrowserUri);
+    }
+
+    [Fact]
     public async Task RetryingWarningsOnlyReadsFoldersStillMarkedFromTheSameAccountAndTrackingGeneration()
     {
         const string accountId = "test-account";

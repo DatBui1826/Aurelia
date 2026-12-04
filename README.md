@@ -123,6 +123,8 @@ Nếu Drive báo không đọc được một thư mục, **Quản lý thư mụ
 
 Khi có cảnh báo, bấm **Thử lại thư mục có cảnh báo** trong **Quản lý thư mục** để kiểm tra lại nhóm đó. Aurelia bỏ qua thư mục đã đọc được hoặc đã đổi trạng thái theo dõi kể từ khi mở hộp thoại. Sau lượt thử, mở lại **Quản lý thư mục** để xem mục nào vẫn cần kiểm tra quyền.
 
+Chọn một thư mục trong **Quản lý thư mục** rồi bấm **Mở trên Google Drive** để kiểm tra thư mục bằng tài khoản đang dùng trong trình duyệt. Hộp quản lý vẫn mở để bạn cập nhật lại khi quay về. Nếu Drive yêu cầu khóa truy cập dành cho thư mục chia sẻ qua liên kết, hãy dùng liên kết gốc người sở hữu đã gửi.
+
 Chọn **Tự cập nhật khi mở Aurelia…** trong cùng menu để bật một lượt kiểm tra các thư mục đã theo dõi mỗi lần mở app. Tùy chọn mặc định tắt và được lưu cho từng tài khoản Drive. Aurelia chờ tối đa 30 giây cho lượt kiểm tra Drive. Bạn có thể bấm **Hủy** khi app đang kiểm tra hoặc tiếp tục mở file trên máy. Lượt cập nhật chỉ đọc danh sách bài. File nhạc được tải khi phát hoặc giữ ngoại tuyến.
 
 Chọn thư mục trong **Tất cả thư mục** để xem các bài Aurelia đã đọc được ở lần nhập hoặc cập nhật thành công gần nhất. Bộ lọc dùng được sau khi mở lại ứng dụng, kể cả khi ngoại tuyến, và có thể kết hợp với ô tìm kiếm, album và bộ lọc ngoại tuyến. Với thư mục đã ghi nhớ từ bản cũ, bấm **Cập nhật thư mục** một lần để nạp danh sách bài. Nếu bài được chuyển ra khỏi thư mục, lượt cập nhật sẽ gỡ bài khỏi bộ lọc thư mục đó. Bài vẫn có trong chế độ **Tất cả thư mục**.

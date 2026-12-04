@@ -10,6 +10,7 @@ internal sealed record DriveFolder(string AccountId, string FolderId, string Nam
 {
     public DateTimeOffset? LastSuccessfulScanUtc { get; init; }
     public DateTimeOffset? LastUnavailableCheckUtc { get; init; }
+    public Uri? BrowserUri => DriveItemId.GetFolderBrowserUri(FolderId);
 }
 internal sealed record DriveFolderListing(DriveFolder Folder, IReadOnlyList<DriveTrack> Tracks);
 internal sealed record DriveFolderMembership(DriveFolderId Id, string Name, IReadOnlySet<DriveTrackId> Tracks);

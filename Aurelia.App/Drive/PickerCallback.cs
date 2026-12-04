@@ -48,8 +48,7 @@ internal static class PickerCallback
             }
             else if (!string.IsNullOrEmpty(error) || query["code"].Count != 1 || string.IsNullOrWhiteSpace(code) ||
                      query["picked_file_ids"].Count > 1 || (!chooseFiles && files.Length != 0) ||
-                     files.Any(id => id is "." or ".." || id.Any(character =>
-                         !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_'))))
+                     files.Any(id => !DriveItemId.IsValid(id)))
             {
                 completion.TrySetException(new DriveException("Google không trả về phản hồi hợp lệ. Hãy thử lại."));
             }
