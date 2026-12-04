@@ -12,6 +12,7 @@
 10. Chọn album đã nhận diện và thu hẹp danh sách bằng từ khóa. Bấm **Giữ album ngoại tuyến** và kiểm tra toàn bộ bài trong album được giữ. Lặp lại với bộ nhớ thử trống rồi hủy giữa lượt tải thứ hai. Bật **Chỉ bài đã giữ ngoại tuyến** để kiểm tra bài đầu còn đó, rồi thử lại sau khi mở ứng dụng.
 11. Giữ bài trong hai album. Chọn một album, kiểm tra số bài đã giữ rồi thu hẹp danh sách bằng từ khóa. Bấm **Bỏ giữ album** và kiểm tra số bài đã giữ về 0, kể cả bài đang bị ẩn. Mở lại Aurelia và xác nhận album kia vẫn được giữ. Mở một bài đã bỏ giữ rồi dọn bộ nhớ đệm để kiểm tra bài đang mở tiếp tục phát.
 12. Trong **Thêm từ Google Drive**, chọn thư mục có FLAC, file định dạng khác và một thư mục con. Ghi lại số FLAC trực tiếp mà Drive trả về với quyền hiện tại. Nếu thiếu bài, chọn file đó trực tiếp rồi thử chọn lại thư mục. Xác nhận thư viện không có bản trùng và chỉ tải nội dung khi phát hoặc giữ ngoại tuyến.
+13. Chọn thư mục rồi mở lại Aurelia. Trên Drive, đổi tên một bài đã cấp quyền và chuyển thêm một FLAC đã cấp quyền vào thư mục. Bấm **Cập nhật thư mục**. Kiểm tra số bài mới và số bài đổi thông tin, sau đó bấm lại và xác nhận cả hai số về 0. Thử chuyển một bài ra ngoài thư mục và xác nhận mục đã nhập vẫn còn trong thư viện.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 

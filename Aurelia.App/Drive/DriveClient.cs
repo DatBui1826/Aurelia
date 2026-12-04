@@ -22,7 +22,9 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
     private AccessToken? _token;
     private DriveConnection? _connection;
 
-    internal sealed record Import(string AccountId, IReadOnlyList<DriveTrack> Tracks, int Skipped, int Folders, int EmptyFolders);
+    internal sealed record Import(string AccountId, IReadOnlyList<DriveTrack> Tracks, int Skipped,
+        IReadOnlyList<DriveFolder> Folders, int EmptyFolders);
+    internal sealed record FolderRefresh(IReadOnlyList<DriveTrack> Tracks, IReadOnlyList<DriveFolder> Folders, int Unavailable);
     private sealed record AccessToken(string Value, string? RefreshToken, DateTimeOffset ExpiresAt);
 
     public async Task<Import?> ImportAsync(IProgress<string> progress, CancellationToken cancellationToken)
@@ -37,7 +39,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         progress.Report("Đang đọc các mục đã chọn…");
         var tracks = new List<DriveTrack>();
         int skipped = 0;
-        int folders = 0;
+        var folders = new List<DriveFolder>();
         int emptyFolders = 0;
         foreach (string fileId in fileIds)
         {
@@ -47,22 +49,20 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
                 var item = metadata.RootElement;
                 if (ReadString(item, "mimeType") == FolderMimeType)
                 {
-                    if (IsTrue(item, "trashed") || !HasCapability(item, "canListChildren"))
+                    var folder = new DriveFolder(connection.AccountId, fileId, "Thư mục Drive");
+                    if (await ReadFolderContentsAsync(folder, item, token.Value, progress, cancellationToken).ConfigureAwait(false)
+                        is not { } found)
                     {
                         skipped++;
                         continue;
                     }
 
-                    progress.Report($"Đang đọc thư mục {ReadString(item, "name") ?? "Drive"}…");
-                    string? driveId = HasCapability(item, "canReadDrive") ? ReadString(item, "driveId") : null;
-                    var found = await ListFolderTracksAsync(connection.AccountId, fileId, driveId,
-                        token.Value, cancellationToken).ConfigureAwait(false);
-                    folders++;
-                    if (found.Count == 0)
+                    folders.Add(found.Folder);
+                    if (found.Tracks.Count == 0)
                     {
                         emptyFolders++;
                     }
-                    tracks.AddRange(found);
+                    tracks.AddRange(found.Tracks);
                 }
                 else if (ReadTrack(connection.AccountId, fileId, item) is { } track)
                 {
@@ -80,11 +80,54 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (tracks.Count > 0)
+        if (tracks.Count > 0 || (folders.Count > 0 && store.Read() is null))
         {
             SaveConnection(connection, token);
         }
         return new Import(connection.AccountId, tracks.DistinctBy(track => track.Id).ToArray(), skipped, folders, emptyFolders);
+    }
+
+    public string? GetConnectedAccountId() => store.Read()?.AccountId;
+
+    public async Task<FolderRefresh> RefreshFoldersAsync(string accountId, IReadOnlyList<DriveFolder> folders,
+        IProgress<string> progress, CancellationToken cancellationToken)
+    {
+        if (folders.Any(folder => folder.AccountId != accountId))
+        {
+            throw new ArgumentException("All refreshed folders must belong to the connected account.", nameof(folders));
+        }
+
+        var tracks = new List<DriveTrack>();
+        var checkedFolders = new List<DriveFolder>();
+        try
+        {
+            string token = await GetAccessTokenAsync(accountId, cancellationToken).ConfigureAwait(false);
+            foreach (var folder in folders)
+            {
+                try
+                {
+                    using var metadata = await ReadItemMetadataAsync(folder.FolderId, token, cancellationToken).ConfigureAwait(false);
+                    if (await ReadFolderContentsAsync(folder, metadata.RootElement, token, progress, cancellationToken)
+                        .ConfigureAwait(false) is { } found)
+                    {
+                        tracks.AddRange(found.Tracks);
+                        checkedFolders.Add(found.Folder);
+                    }
+                }
+                catch (DriveException exception) when (exception.FileUnavailable)
+                {
+                    // Keep the local reference. The folder may become accessible again later.
+                }
+            }
+        }
+        catch (DriveException exception) when (exception.Status == HttpStatusCode.Unauthorized)
+        {
+            ForgetRejectedConnection(_connection);
+            throw;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return new FolderRefresh(tracks.DistinctBy(track => track.Id).ToArray(), checkedFolders, folders.Count - checkedFolders.Count);
     }
 
     public async Task<bool> ReconnectAsync(CancellationToken cancellationToken)
@@ -364,11 +407,27 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
             $"?fields={TrackMetadataFields},driveId,capabilities(canDownload,canListChildren,canReadDrive)&supportsAllDrives=true",
             token, "đọc thông tin file", cancellationToken);
 
+    private async Task<(DriveFolder Folder, IReadOnlyList<DriveTrack> Tracks)?> ReadFolderContentsAsync(DriveFolder folder,
+        JsonElement item, string token, IProgress<string> progress, CancellationToken cancellationToken)
+    {
+        if (ReadString(item, "mimeType") != FolderMimeType || IsTrue(item, "trashed") || !HasCapability(item, "canListChildren"))
+        {
+            return null;
+        }
+
+        folder = folder with { Name = ReadString(item, "name") ?? folder.Name };
+        progress.Report($"Đang đọc thư mục {folder.Name}…");
+        string? driveId = HasCapability(item, "canReadDrive") ? ReadString(item, "driveId") : null;
+        var tracks = await ListFolderTracksAsync(folder.AccountId, folder.FolderId, driveId, token, cancellationToken)
+            .ConfigureAwait(false);
+        return (folder, tracks);
+    }
+
     private async Task<IReadOnlyList<DriveTrack>> ListFolderTracksAsync(string accountId, string folderId, string? driveId,
         string token, CancellationToken cancellationToken)
     {
-        // The Picker callback accepts only Drive ID characters before this ID is used in the query.
-        string query = Uri.EscapeDataString($"'{folderId}' in parents and trashed = false");
+        string escapedId = folderId.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal);
+        string query = Uri.EscapeDataString($"'{escapedId}' in parents and trashed = false");
         string fields = $"nextPageToken,incompleteSearch,files(id,{TrackMetadataFields},capabilities(canDownload))";
         string url = $"{DriveUrl}files?q={query}&fields={fields}&spaces=drive&pageSize=100" +
             "&supportsAllDrives=true&includeItemsFromAllDrives=true";

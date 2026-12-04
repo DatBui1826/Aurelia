@@ -5,6 +5,8 @@ namespace Aurelia.App.Drive;
 
 internal readonly record struct DriveTrackId(string AccountId, string FileId);
 
+internal sealed record DriveFolder(string AccountId, string FolderId, string Name);
+
 internal sealed record DriveTrack(string AccountId, string FileId, string Name, long Size, string Revision, string? Md5)
 {
     internal DriveTrackId Id => new(AccountId, FileId);
@@ -19,6 +21,23 @@ internal sealed record DriveLibraryEntry(DriveTrack Track, AudioFileTags? Tags =
 
 internal sealed class DriveLibrary(string path)
 {
+    internal readonly record struct TrackChanges(int Added, int Updated);
+
+    public IReadOnlyList<DriveFolder> ListFolders(string accountId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT folder_id, name FROM drive_folders WHERE account_id = $account ORDER BY name COLLATE NOCASE, folder_id";
+        command.Parameters.AddWithValue("$account", accountId);
+        using var reader = command.ExecuteReader();
+        var folders = new List<DriveFolder>();
+        while (reader.Read())
+        {
+            folders.Add(new DriveFolder(accountId, reader.GetString(0), reader.GetString(1)));
+        }
+        return folders;
+    }
+
     public IReadOnlyList<DriveLibraryEntry> List()
     {
         using var connection = Open();
@@ -137,8 +156,11 @@ internal sealed class DriveLibrary(string path)
 
     private static string? BoundedTag(string? value) => value is { Length: <= 512 } ? value : null;
 
-    public void Save(IEnumerable<DriveTrack> tracks)
+    public void Save(IEnumerable<DriveTrack> tracks) => Save(tracks, [], CancellationToken.None);
+
+    public TrackChanges Save(IEnumerable<DriveTrack> tracks, IReadOnlyList<DriveFolder> folders, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
@@ -148,6 +170,8 @@ internal sealed class DriveLibrary(string path)
             VALUES ($account, $file, $name, $size, $revision, $md5)
             ON CONFLICT (account_id, file_id) DO UPDATE SET name = excluded.name, size = excluded.size,
                 revision = excluded.revision, md5 = excluded.md5
+            WHERE tracks.name IS NOT excluded.name OR tracks.size IS NOT excluded.size OR
+                tracks.revision IS NOT excluded.revision OR tracks.md5 IS NOT excluded.md5
             """;
         var account = command.Parameters.Add("$account", SqliteType.Text);
         var file = command.Parameters.Add("$file", SqliteType.Text);
@@ -155,18 +179,67 @@ internal sealed class DriveLibrary(string path)
         var size = command.Parameters.Add("$size", SqliteType.Integer);
         var revision = command.Parameters.Add("$revision", SqliteType.Text);
         var md5 = command.Parameters.Add("$md5", SqliteType.Text);
+        using var exists = connection.CreateCommand();
+        exists.Transaction = transaction;
+        exists.CommandText = "SELECT EXISTS (SELECT 1 FROM tracks WHERE account_id = $account AND file_id = $file)";
+        var knownAccount = exists.Parameters.Add("$account", SqliteType.Text);
+        var knownFile = exists.Parameters.Add("$file", SqliteType.Text);
+        int added = 0;
+        int updated = 0;
         foreach (var track in tracks)
         {
-            account.Value = track.AccountId;
-            file.Value = track.FileId;
+            cancellationToken.ThrowIfCancellationRequested();
+            knownAccount.Value = account.Value = track.AccountId;
+            knownFile.Value = file.Value = track.FileId;
             name.Value = track.Name;
             size.Value = track.Size;
             revision.Value = track.Revision;
             md5.Value = (object?)track.Md5 ?? DBNull.Value;
-            command.ExecuteNonQuery();
+            bool known = exists.ExecuteScalar() is 1L;
+            if (command.ExecuteNonQuery() > 0)
+            {
+                if (known)
+                {
+                    updated++;
+                }
+                else
+                {
+                    added++;
+                }
+            }
         }
 
+        SaveFolders(connection, transaction, folders, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
+        return new TrackChanges(added, updated);
+    }
+
+    private static void SaveFolders(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<DriveFolder> folders,
+        CancellationToken cancellationToken)
+    {
+        if (folders.Count == 0)
+        {
+            return;
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO drive_folders (account_id, folder_id, name) VALUES ($account, $folder, $name)
+            ON CONFLICT (account_id, folder_id) DO UPDATE SET name = excluded.name WHERE drive_folders.name IS NOT excluded.name
+            """;
+        var account = command.Parameters.Add("$account", SqliteType.Text);
+        var id = command.Parameters.Add("$folder", SqliteType.Text);
+        var name = command.Parameters.Add("$name", SqliteType.Text);
+        foreach (var folder in folders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            account.Value = folder.AccountId;
+            id.Value = folder.FolderId;
+            name.Value = folder.Name;
+            command.ExecuteNonQuery();
+        }
     }
 
     public DriveTrack? FindOfflineTrack(DriveTrack selected)
@@ -220,6 +293,10 @@ internal sealed class DriveLibrary(string path)
                 CREATE TABLE IF NOT EXISTS drive_offline_blocks (
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL,
                     PRIMARY KEY (account_id, file_id)
+                );
+                CREATE TABLE IF NOT EXISTS drive_folders (
+                    account_id TEXT NOT NULL, folder_id TEXT NOT NULL, name TEXT NOT NULL,
+                    PRIMARY KEY (account_id, folder_id)
                 );
                 CREATE TABLE IF NOT EXISTS drive_audio_tags (
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,

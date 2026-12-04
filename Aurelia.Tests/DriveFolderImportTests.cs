@@ -49,7 +49,7 @@ public sealed class DriveFolderImportTests : IDisposable
 
         Assert.Equal(new[] { "direct-1", "last-1" }, imported.Tracks.Select(track => track.FileId));
         Assert.All(imported.Tracks, track => Assert.Equal("test-account", track.AccountId));
-        Assert.Equal(1, imported.Folders);
+        Assert.Single(imported.Folders);
         Assert.Equal(0, imported.EmptyFolders);
         Assert.Equal(0, imported.Skipped);
     }
@@ -74,7 +74,7 @@ public sealed class DriveFolderImportTests : IDisposable
         var imported = Assert.IsType<DriveClient.Import>(await client.ImportAsync(new Progress<string>(), CancellationToken.None));
 
         Assert.Equal("last", Assert.Single(imported.Tracks).FileId);
-        Assert.Equal(1, imported.Folders);
+        Assert.Single(imported.Folders);
         Assert.Equal(1, imported.EmptyFolders);
         Assert.Equal(2, imported.Skipped);
         Assert.Equal("test-account", store.Read()?.AccountId);
@@ -122,6 +122,91 @@ public sealed class DriveFolderImportTests : IDisposable
         Assert.Equal(previous, store.Read());
     }
 
+    [Fact]
+    public async Task AnEmptyFolderCanBeRefreshedAfterTheFirstConnection()
+    {
+        using var http = new HttpClient(new DriveHttp(uri => uri.AbsolutePath switch
+        {
+            "/drive/v3/files/folder" => Folder("Album mới"),
+            "/drive/v3/files" => Json(new { files = Array.Empty<object>() }),
+            var unexpected => throw new InvalidOperationException(unexpected)
+        }));
+        var (client, store) = Client(http, "folder");
+
+        var imported = Assert.IsType<DriveClient.Import>(await client.ImportAsync(new Progress<string>(), CancellationToken.None));
+
+        Assert.Empty(imported.Tracks);
+        Assert.Equal("folder", Assert.Single(imported.Folders).FolderId);
+        Assert.Equal("test-account", store.Read()?.AccountId);
+    }
+
+    [Fact]
+    public async Task RefreshAfterRestartUpdatesOnlyAuthorizedMetadataForTheConnectedAccount()
+    {
+        bool refreshing = false;
+        using var http = new HttpClient(new DriveHttp(uri => uri.AbsolutePath switch
+        {
+            "/drive/v3/files/folder" => Folder(refreshing ? "Tên mới" : "Tên cũ"),
+            "/drive/v3/files/missing" when refreshing => new HttpResponseMessage(HttpStatusCode.NotFound),
+            "/drive/v3/files" when QueryHelpers.ParseQuery(uri.Query)["q"] == "'folder' in parents and trashed = false" =>
+                refreshing ? Json(new { files = new[] { Flac("same", "Giữ nguyên.flac"),
+                    Flac("renamed", "Tên bài mới.flac", md5: "900150983CD24FB0D6963F7D28E17F72"),
+                    Flac("new", "Bài mới.FLAC") } }) : Json(new { files = new[] { Flac("same", "Giữ nguyên.flac"),
+                    Flac("renamed", "Tên bài cũ.flac"), Flac("missing-file", "Bài ngoài danh sách.flac") } }),
+            var unexpected => throw new InvalidOperationException(unexpected)
+        }));
+        var (client, store) = Client(http, "folder");
+        string database = Path.Combine(_directory.FullName, "library.db");
+        var library = new DriveLibrary(database);
+        var imported = Assert.IsType<DriveClient.Import>(await client.ImportAsync(new Progress<string>(), CancellationToken.None));
+        var selected = Assert.Single(imported.Folders);
+        library.Save(imported.Tracks, [selected, new DriveFolder("test-account", "missing", "Không còn truy cập"),
+            selected with { AccountId = "other-account" }], CancellationToken.None);
+
+        refreshing = true;
+        var reopened = new DriveLibrary(database);
+        var savedConnection = new DriveClient(Path.Combine(_directory.FullName, "test-oauth.json"), store, http,
+            (_, _) => throw new InvalidOperationException("Refresh should not open the Picker."));
+        string accountId = Assert.IsType<string>(savedConnection.GetConnectedAccountId());
+        var folders = reopened.ListFolders(accountId);
+        Assert.Equal(2, folders.Count);
+        var result = await savedConnection.RefreshFoldersAsync(accountId, folders, new Progress<string>(), CancellationToken.None);
+        var changes = reopened.Save(result.Tracks, result.Folders, CancellationToken.None);
+
+        Assert.Equal(1, result.Unavailable);
+        Assert.Equal(1, changes.Added);
+        Assert.Equal(1, changes.Updated);
+        Assert.Equal("Tên mới", Assert.Single(result.Folders).Name);
+        Assert.Contains(reopened.ListFolders("test-account"), folder => folder.FolderId == "missing");
+        Assert.Equal("Tên cũ", Assert.Single(reopened.ListFolders("other-account")).Name);
+        Assert.Contains(reopened.List(), row => row.Track.FileId == "missing-file");
+        var changedTrack = Assert.Single(reopened.List(), row => row.Track.FileId == "renamed").Track;
+        Assert.Equal("Tên bài mới.flac", changedTrack.Name);
+        Assert.Equal("900150983CD24FB0D6963F7D28E17F72", changedTrack.Revision);
+        Assert.Equal(new DriveLibrary.TrackChanges(0, 0), reopened.Save(result.Tracks, result.Folders, CancellationToken.None));
+    }
+
+    [Fact]
+    public void CancellingARefreshRollsBackTheTracksAndFolderNames()
+    {
+        var library = new DriveLibrary(Path.Combine(_directory.FullName, "library.db"));
+        var folder = new DriveFolder("account", "folder", "Tên cũ");
+        var track = new DriveTrack("account", "existing", "Bài cũ.flac", 128, "v1", null);
+        library.Save([track], [folder], CancellationToken.None);
+        using var cancellation = new CancellationTokenSource();
+
+        Assert.Throws<OperationCanceledException>(() => library.Save(ChangedTracks(), [folder with { Name = "Tên mới" }], cancellation.Token));
+
+        Assert.Equal(track, Assert.Single(library.List()).Track);
+        Assert.Equal(folder, Assert.Single(library.ListFolders("account")));
+
+        IEnumerable<DriveTrack> ChangedTracks()
+        {
+            yield return track with { Name = "Bài mới.flac", Revision = "v2" };
+            cancellation.Cancel();
+        }
+    }
+
     private (DriveClient Client, DriveConnectionStore Store) Client(HttpClient http, string pickedIds)
     {
         string credentials = Path.Combine(_directory.FullName, "test-oauth.json");
@@ -143,9 +228,15 @@ public sealed class DriveFolderImportTests : IDisposable
         }), store);
     }
 
-    private static object Flac(string id, string name, bool canDownload = true, string mime = "audio/flac") =>
-        new { id, name, mimeType = mime, size = "100", md5Checksum = "D41D8CD98F00B204E9800998ECF8427E",
+    private static object Flac(string id, string name, bool canDownload = true, string mime = "audio/flac",
+        string md5 = "D41D8CD98F00B204E9800998ECF8427E") =>
+        new { id, name, mimeType = mime, size = "100", md5Checksum = md5,
             capabilities = new { canDownload } };
+
+    private static HttpResponseMessage Folder(string name) => Json(new
+    {
+        name, mimeType = "application/vnd.google-apps.folder", capabilities = new { canListChildren = true }
+    });
 
     private static HttpResponseMessage Json(object data) => new(HttpStatusCode.OK) { Content = JsonContent.Create(data) };
 

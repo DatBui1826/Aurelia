@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private CancellationTokenSource? _driveCancellation;
     private bool _libraryLoading = true;
     private bool _driveConnected;
-    private bool _savingDriveAlbum;
+    private bool _driveAllowsPlaybackControls;
     private DriveTrack? _loadingDriveTrack;
     private DrivePlaybackQueue? _driveQueue;
     private DriveCache.CachedTrack? _playingCacheFile;
@@ -58,14 +58,19 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (result.Tracks.Count > 0)
+            string? connectedAccount = null;
+            if (result.Tracks.Count > 0 || result.Folders.Count > 0)
             {
-                if (_driveQueue is { } queue && queue.AccountId != result.AccountId)
+                connectedAccount = await Task.Run(_drive.GetConnectedAccountId, cancellationToken);
+                _driveConnected = connectedAccount is not null;
+                if (connectedAccount is not null && _driveQueue is { } queue && queue.AccountId != connectedAccount)
                 {
                     _driveQueue = null;
                 }
-                _driveConnected = true;
-                await Task.Run(() => _library.Save(result.Tracks), cancellationToken);
+                await Task.Run(() => _library.Save(result.Tracks, result.Folders, cancellationToken), cancellationToken);
+            }
+            if (result.Tracks.Count > 0)
+            {
                 await RefreshLibraryAsync(result.Tracks[0]);
             }
             if (_closing)
@@ -75,12 +80,16 @@ public sealed partial class MainWindow
 
             string message = result.Tracks.Count == 0 ? "Không tìm thấy FLAC có thể tải trong các mục đã chọn." :
                 $"Đã lưu {result.Tracks.Count} bài vào thư viện.";
-            if (result.Folders > 0)
+            if (result.Folders.Count > 0)
             {
-                message += $" Đã kiểm tra {result.Folders} thư mục trong phạm vi quyền Drive đã cấp.";
+                message += $" Đã ghi nhớ {result.Folders.Count} thư mục để cập nhật lại sau.";
                 if (result.EmptyFolders > 0)
                 {
                     message += $" Có {result.EmptyFolders} thư mục không trả về file FLAC có thể tải.";
+                }
+                if (connectedAccount != result.AccountId)
+                {
+                    message += " Bấm Kết nối lại và chọn tài khoản của thư mục để cập nhật sau.";
                 }
                 message += " Nếu còn thiếu bài, chọn file đó trực tiếp trong Google Picker.";
             }
@@ -91,6 +100,43 @@ public sealed partial class MainWindow
             bool incomplete = result.Tracks.Count == 0 || result.Skipped > 0 || result.EmptyFolders > 0;
             ShowDriveStatus(incomplete ? InfoBarSeverity.Warning : InfoBarSeverity.Success, message);
         });
+    }
+
+    private async void RefreshDriveFoldersClicked(object sender, RoutedEventArgs args)
+    {
+        await RunDriveAsync("Đang chuẩn bị cập nhật thư mục Google Drive…", async (status, cancellationToken) =>
+        {
+            string? accountId = await Task.Run(_drive.GetConnectedAccountId, cancellationToken);
+            if (accountId is null)
+            {
+                _driveConnected = false;
+                ShowDriveStatus(InfoBarSeverity.Warning, "Hãy bấm Kết nối lại để cập nhật thư mục Google Drive.");
+                return;
+            }
+
+            var folders = await Task.Run(() => _library.ListFolders(accountId), cancellationToken);
+            if (folders.Count == 0)
+            {
+                ShowDriveStatus(InfoBarSeverity.Informational, "Tài khoản này chưa có thư mục đã lưu. Bấm Thêm từ Google Drive rồi chọn thư mục.");
+                return;
+            }
+
+            var result = await _drive.RefreshFoldersAsync(accountId, folders, status, cancellationToken);
+            var changes = result.Folders.Count == 0 ? default :
+                await Task.Run(() => _library.Save(result.Tracks, result.Folders, cancellationToken), cancellationToken);
+            if (changes.Added > 0 || changes.Updated > 0)
+            {
+                await RefreshLibraryAsync();
+            }
+
+            string message = $"Đã kiểm tra {result.Folders.Count}/{folders.Count} thư mục với quyền hiện tại. " +
+                $"Thêm {changes.Added} bài mới, cập nhật {changes.Updated} bài.";
+            if (result.Unavailable > 0)
+            {
+                message += $" Có {result.Unavailable} thư mục không còn truy cập được.";
+            }
+            ShowDriveStatus(result.Unavailable == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message);
+        }, allowPlaybackControls: true);
     }
 
     private async void PlayDriveClicked(object sender, RoutedEventArgs args)
@@ -304,7 +350,7 @@ public sealed partial class MainWindow
     }
 
     private async Task RunDriveAsync(string initialStatus, Func<IProgress<string>, CancellationToken, Task> command,
-        bool savingAlbum = false)
+        bool savingAlbum = false, bool allowPlaybackControls = false)
     {
         if (_closing || _busy || _libraryLoading || _driveCancellation is not null)
         {
@@ -318,7 +364,7 @@ public sealed partial class MainWindow
             timeout.CancelAfter(TimeSpan.FromMinutes(10));
         }
         _driveCancellation = cancellation;
-        _savingDriveAlbum = savingAlbum;
+        _driveAllowsPlaybackControls = savingAlbum || allowPlaybackControls;
         _seekTimer.Stop();
         UpdateEnabled();
         ShowDriveStatus(InfoBarSeverity.Informational, initialStatus);
@@ -368,7 +414,7 @@ public sealed partial class MainWindow
         {
             _loadingDriveTrack = null;
             _driveCancellation = null;
-            _savingDriveAlbum = false;
+            _driveAllowsPlaybackControls = false;
             if (!_closing)
             {
                 DriveProgress.Visibility = Visibility.Collapsed;
@@ -387,6 +433,7 @@ public sealed partial class MainWindow
 
         bool ready = !_closing && !_libraryLoading && !_busy && _driveCancellation is null;
         DriveButton.IsEnabled = ready;
+        RefreshDriveFoldersButton.IsEnabled = ready && _driveConnected;
         PlayDriveButton.IsEnabled = ready && SelectedDriveTrack is not null;
         DriveOfflineButton.Content = _selectedTrackPinned == true ? "Bỏ giữ ngoại tuyến" : "Giữ ngoại tuyến";
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
