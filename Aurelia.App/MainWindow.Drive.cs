@@ -49,31 +49,47 @@ public sealed partial class MainWindow
 
     private async void DriveClicked(object sender, RoutedEventArgs args)
     {
-        await RunDriveAsync("Chọn các file FLAC trong trình duyệt…", async (status, cancellationToken) =>
+        await RunDriveAsync("Chọn file FLAC hoặc thư mục Google Drive trong trình duyệt…", async (status, cancellationToken) =>
         {
             var result = await _drive.ImportAsync(status, cancellationToken);
             if (result is null)
             {
-                ShowDriveStatus(InfoBarSeverity.Informational, "Bạn đã hủy chọn file.");
+                ShowDriveStatus(InfoBarSeverity.Informational, "Bạn đã hủy chọn từ Google Drive.");
                 return;
             }
 
-            if (_driveQueue is { } queue && queue.AccountId != result.AccountId)
+            if (result.Tracks.Count > 0)
             {
-                _driveQueue = null;
+                if (_driveQueue is { } queue && queue.AccountId != result.AccountId)
+                {
+                    _driveQueue = null;
+                }
+                _driveConnected = true;
+                await Task.Run(() => _library.Save(result.Tracks), cancellationToken);
+                await RefreshLibraryAsync(result.Tracks[0]);
             }
-            _driveConnected = true;
-            await Task.Run(() => _library.Save(result.Tracks), cancellationToken);
-            await RefreshLibraryAsync(result.Tracks.FirstOrDefault());
             if (_closing)
             {
                 return;
             }
 
-            string skipped = result.Skipped == 0 ? "" : $" Đã bỏ qua {result.Skipped} file không phải FLAC hoặc không thể tải.";
-            string message = result.Tracks.Count == 0 ? "Không có FLAC có thể tải trong các file đã chọn." :
-                $"Đã lưu {result.Tracks.Count} bài vào thư viện.{skipped} Chọn bài rồi bấm Phát bài đã chọn.";
-            ShowDriveStatus(result.Tracks.Count == 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success, message);
+            string message = result.Tracks.Count == 0 ? "Không tìm thấy FLAC có thể tải trong các mục đã chọn." :
+                $"Đã lưu {result.Tracks.Count} bài vào thư viện.";
+            if (result.Folders > 0)
+            {
+                message += $" Đã kiểm tra {result.Folders} thư mục trong phạm vi quyền Drive đã cấp.";
+                if (result.EmptyFolders > 0)
+                {
+                    message += $" Có {result.EmptyFolders} thư mục không trả về file FLAC có thể tải.";
+                }
+                message += " Nếu còn thiếu bài, chọn file đó trực tiếp trong Google Picker.";
+            }
+            if (result.Skipped > 0)
+            {
+                message += $" Đã bỏ qua {result.Skipped} mục không được hỗ trợ hoặc không còn truy cập được.";
+            }
+            bool incomplete = result.Tracks.Count == 0 || result.Skipped > 0 || result.EmptyFolders > 0;
+            ShowDriveStatus(incomplete ? InfoBarSeverity.Warning : InfoBarSeverity.Success, message);
         });
     }
 

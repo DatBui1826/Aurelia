@@ -108,8 +108,10 @@ Kết quả đối chiếu PCM lấy ở đầu ra bộ giải mã. Mốc kiểm
 1. Trong cùng một Google Cloud project, bật **Google Drive API** và **Google Picker API**. Thiết lập Google Auth platform. Nếu ứng dụng dùng chế độ **External / Testing**, thêm tài khoản thử vào **Audience → Test users**.
 2. Trong **Clients**, tạo OAuth client loại **Desktop app**. Tải JSON và lưu thành `%LOCALAPPDATA%\Aurelia\google-oauth-desktop.json`. Tạo thư mục `Aurelia` tại đó nếu cần. Giữ file cấu hình ngoài repo.
 3. Chạy Aurelia bằng .NET 10 SDK. Bản chạy thử dùng thêm ASP.NET Core 10 Runtime cho callback trên `127.0.0.1`. Runtime này có sẵn khi cài SDK.
-4. Bấm **Thêm từ Google Drive**, đăng nhập và chọn một hoặc nhiều file `.flac` trong trình duyệt. Các bài đã chọn sẽ hiện trong **Thư viện Google Drive** và còn ở đó sau khi mở lại Aurelia.
+4. Bấm **Thêm từ Google Drive**, đăng nhập rồi chọn file `.flac` hoặc thư mục trong trình duyệt. Các bài được nhập sẽ hiện trong **Thư viện Google Drive** và còn ở đó sau khi mở lại Aurelia.
 5. Chọn một bài rồi bấm **Phát bài đã chọn**. Aurelia kiểm tra quyền và phiên bản file trên Drive, tải bài vào bộ nhớ đệm khi cần, rồi phát. Bấm **Hủy** hoặc chọn bài khác nếu muốn dừng lần tải đang chạy.
+
+Khi chọn thư mục, Aurelia nhập một lần các FLAC nằm trực tiếp trong đó mà Drive cho phép ứng dụng đọc bằng quyền `drive.file`. Bước nhập chỉ lưu thông tin bài. Nếu Drive không trả về các file bạn cần, hãy chọn chúng trực tiếp trong Google Picker. Chọn lại thư mục để nhập thêm bài có quyền truy cập. Aurelia nhận diện các bài đã có theo mã file trong cùng tài khoản. [Google Picker cho ứng dụng desktop](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker) · [Phạm vi quyền Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
 
 Dùng ô tìm kiếm trong thư viện để tìm theo tên file, tiêu đề, nghệ sĩ hoặc album, kể cả khi mất mạng. Bạn có thể gõ tiếng Việt có dấu hoặc không dấu. Aurelia đọc và lưu tag khi chuẩn bị một FLAC để phát hoặc giữ ngoại tuyến. Bài chưa có tag vẫn hiện theo tên file. Di chuột lên một dòng để xem tên file gốc. Bật **Chỉ bài đã giữ ngoại tuyến** để thu hẹp danh sách và kết hợp với ô tìm kiếm.
 

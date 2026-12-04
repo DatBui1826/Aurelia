@@ -7,10 +7,13 @@ using System.Text.Json;
 
 namespace Aurelia.App.Drive;
 
-internal sealed class DriveClient(string credentialsPath, DriveConnectionStore store, HttpClient? http = null)
+internal sealed class DriveClient(string credentialsPath, DriveConnectionStore store, HttpClient? http = null,
+    Func<Uri, CancellationToken, Task>? openAuthorizationPage = null)
 {
     private const string DriveFileScope = "https://www.googleapis.com/auth/drive.file";
     private const string DriveUrl = "https://www.googleapis.com/drive/v3/";
+    private const string FolderMimeType = "application/vnd.google-apps.folder";
+    private const string TrackMetadataFields = "name,size,version,md5Checksum,trashed,mimeType";
     private static readonly HttpClient DefaultHttp = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(8)
@@ -19,7 +22,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
     private AccessToken? _token;
     private DriveConnection? _connection;
 
-    internal sealed record Import(string AccountId, IReadOnlyList<DriveTrack> Tracks, int Skipped);
+    internal sealed record Import(string AccountId, IReadOnlyList<DriveTrack> Tracks, int Skipped, int Folders, int EmptyFolders);
     private sealed record AccessToken(string Value, string? RefreshToken, DateTimeOffset ExpiresAt);
 
     public async Task<Import?> ImportAsync(IProgress<string> progress, CancellationToken cancellationToken)
@@ -30,28 +33,58 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
             return null;
         }
 
-        progress.Report("Đang đọc danh sách file đã chọn…");
+        var (connection, token, fileIds) = selection.Value;
+        progress.Report("Đang đọc các mục đã chọn…");
         var tracks = new List<DriveTrack>();
-        foreach (string fileId in selection.Value.FileIds)
+        int skipped = 0;
+        int folders = 0;
+        int emptyFolders = 0;
+        foreach (string fileId in fileIds)
         {
             try
             {
-                var track = await GetTrackAsync(selection.Value.Connection.AccountId, fileId, selection.Value.Token.Value,
-                    cancellationToken).ConfigureAwait(false);
-                if (track is not null)
+                using var metadata = await ReadItemMetadataAsync(fileId, token.Value, cancellationToken).ConfigureAwait(false);
+                var item = metadata.RootElement;
+                if (ReadString(item, "mimeType") == FolderMimeType)
+                {
+                    if (IsTrue(item, "trashed") || !HasCapability(item, "canListChildren"))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    progress.Report($"Đang đọc thư mục {ReadString(item, "name") ?? "Drive"}…");
+                    string? driveId = HasCapability(item, "canReadDrive") ? ReadString(item, "driveId") : null;
+                    var found = await ListFolderTracksAsync(connection.AccountId, fileId, driveId,
+                        token.Value, cancellationToken).ConfigureAwait(false);
+                    folders++;
+                    if (found.Count == 0)
+                    {
+                        emptyFolders++;
+                    }
+                    tracks.AddRange(found);
+                }
+                else if (ReadTrack(connection.AccountId, fileId, item) is { } track)
                 {
                     tracks.Add(track);
+                }
+                else
+                {
+                    skipped++;
                 }
             }
             catch (DriveException exception) when (exception.FileUnavailable)
             {
-                // An individual selection can lose its Drive permission while other files remain accessible.
+                skipped++;
             }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        SaveConnection(selection.Value.Connection, selection.Value.Token);
-        return new Import(selection.Value.Connection.AccountId, tracks, selection.Value.FileIds.Count - tracks.Count);
+        if (tracks.Count > 0)
+        {
+            SaveConnection(connection, token);
+        }
+        return new Import(connection.AccountId, tracks.DistinctBy(track => track.Id).ToArray(), skipped, folders, emptyFolders);
     }
 
     public async Task<bool> ReconnectAsync(CancellationToken cancellationToken)
@@ -150,13 +183,21 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
             {
                 parameters["trigger_onepick"] = "true";
                 parameters["allow_multiple"] = "true";
+                parameters["allow_folder_selection"] = "true";
             }
 
             using var query = new FormUrlEncodedContent(parameters);
             string url = "https://accounts.google.com/o/oauth2/v2/auth?" +
                 await query.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            if (openAuthorizationPage is null)
+            {
+                using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            else
+            {
+                await openAuthorizationPage(new Uri(url), cancellationToken).ConfigureAwait(false);
+            }
             selection = await result.WaitAsync(cancellationToken).ConfigureAwait(false);
             await server.StopAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -314,16 +355,66 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
     private async Task<DriveTrack?> GetTrackAsync(string accountId, string fileId, string token,
         CancellationToken cancellationToken)
     {
-        using var metadata = await ReadDriveJsonAsync(FileUrl(fileId) +
-            "?fields=name,size,version,md5Checksum,trashed,capabilities(canDownload)&supportsAllDrives=true",
-            token, "đọc thông tin file", cancellationToken).ConfigureAwait(false);
-        JsonElement file = metadata.RootElement;
+        using var metadata = await ReadItemMetadataAsync(fileId, token, cancellationToken).ConfigureAwait(false);
+        return ReadTrack(accountId, fileId, metadata.RootElement);
+    }
+
+    private Task<JsonDocument> ReadItemMetadataAsync(string fileId, string token, CancellationToken cancellationToken) =>
+        ReadDriveJsonAsync(FileUrl(fileId) +
+            $"?fields={TrackMetadataFields},driveId,capabilities(canDownload,canListChildren,canReadDrive)&supportsAllDrives=true",
+            token, "đọc thông tin file", cancellationToken);
+
+    private async Task<IReadOnlyList<DriveTrack>> ListFolderTracksAsync(string accountId, string folderId, string? driveId,
+        string token, CancellationToken cancellationToken)
+    {
+        // The Picker callback accepts only Drive ID characters before this ID is used in the query.
+        string query = Uri.EscapeDataString($"'{folderId}' in parents and trashed = false");
+        string fields = $"nextPageToken,incompleteSearch,files(id,{TrackMetadataFields},capabilities(canDownload))";
+        string url = $"{DriveUrl}files?q={query}&fields={fields}&spaces=drive&pageSize=100" +
+            "&supportsAllDrives=true&includeItemsFromAllDrives=true";
+        url += string.IsNullOrWhiteSpace(driveId) ? "&corpora=user" : $"&corpora=drive&driveId={Uri.EscapeDataString(driveId)}";
+
+        var tracks = new List<DriveTrack>();
+        var pageTokens = new HashSet<string>(StringComparer.Ordinal);
+        string? pageToken = null;
+        do
+        {
+            string pageUrl = pageToken is null ? url : $"{url}&pageToken={Uri.EscapeDataString(pageToken)}";
+            using var page = await ReadDriveJsonAsync(pageUrl, token, "đọc thư mục", cancellationToken).ConfigureAwait(false);
+            var result = page.RootElement;
+            if (IsTrue(result, "incompleteSearch"))
+            {
+                throw new DriveException("Google Drive trả danh sách thư mục chưa đầy đủ. Hãy thử lại hoặc chọn file trực tiếp.");
+            }
+
+            if (result.TryGetProperty("files", out var files))
+            {
+                foreach (var file in files.EnumerateArray())
+                {
+                    if (ReadString(file, "id") is { Length: > 0 } id && ReadTrack(accountId, id, file) is { } track)
+                    {
+                        tracks.Add(track);
+                    }
+                }
+            }
+
+            pageToken = ReadString(result, "nextPageToken");
+            if (!string.IsNullOrEmpty(pageToken) && !pageTokens.Add(pageToken))
+            {
+                throw new DriveException("Google Drive lặp lại trang trong thư mục. Hãy thử lại hoặc chọn file trực tiếp.");
+            }
+        }
+        while (!string.IsNullOrEmpty(pageToken));
+        return tracks;
+    }
+
+    private static DriveTrack? ReadTrack(string accountId, string fileId, JsonElement file)
+    {
         string? name = ReadString(file, "name");
         if (name is null || !name.EndsWith(".flac", StringComparison.OrdinalIgnoreCase) ||
             !long.TryParse(ReadString(file, "size"), out long size) || size < 42 ||
-            file.TryGetProperty("trashed", out var trashed) && trashed.ValueKind == JsonValueKind.True ||
-            !file.TryGetProperty("capabilities", out var capabilities) ||
-            !capabilities.TryGetProperty("canDownload", out var canDownload) || canDownload.ValueKind != JsonValueKind.True)
+            IsTrue(file, "trashed") || ReadString(file, "mimeType") is FolderMimeType or "application/vnd.google-apps.shortcut" ||
+            !HasCapability(file, "canDownload"))
         {
             return null;
         }
@@ -332,6 +423,12 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         string revision = md5 ?? ReadString(file, "version") ?? throw new DriveException("Không xác định được phiên bản file trên Drive.");
         return new DriveTrack(accountId, fileId, name, size, revision, md5);
     }
+
+    private static bool HasCapability(JsonElement file, string name) =>
+        file.TryGetProperty("capabilities", out var capabilities) && IsTrue(capabilities, name);
+
+    private static bool IsTrue(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
     private Task<JsonDocument> ReadDriveJsonAsync(string url, string token, string action,
         CancellationToken cancellationToken) => DriveRetry.RunAsync(async cancel =>
