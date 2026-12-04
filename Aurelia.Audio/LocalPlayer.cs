@@ -41,6 +41,9 @@ public sealed class LocalPlayer : IDisposable
     public string? OutputDeviceId => _session?.Player.DeviceId;
     public bool IsOutputSuspended { get; private set; }
     public bool PreferExclusive { get; private set; }
+    public bool IsOutputModeChangePending => Track is not null && PreferExclusive != CurrentOutputPreference;
+
+    private bool CurrentOutputPreference => _session?.PreferExclusive ?? PreferExclusive;
 
     public bool IsOutputDifferentFrom(string? deviceId) => _session is { } session &&
         !string.Equals(session.Player.DeviceId, deviceId, StringComparison.Ordinal);
@@ -135,7 +138,8 @@ public sealed class LocalPlayer : IDisposable
 
         PlaybackSnapshot snapshot = GetSnapshot();
         bool atEnd = _session?.Ended == true || snapshot.Position >= track.Duration;
-        if (_session is null || atEnd || IsOutputLost(snapshot.Error))
+        if (_session is null || atEnd || IsOutputLost(snapshot.Error) ||
+            (IsOutputModeChangePending && !snapshot.IsPlaying))
         {
             TimeSpan target = atEnd && snapshot.Error is null ? TimeSpan.Zero : snapshot.Position;
             RestartSession(reader, track, _equalizer, PreferExclusive, target, allowOutputChange: true);
@@ -144,7 +148,7 @@ public sealed class LocalPlayer : IDisposable
         _session?.Player.Play();
     }
 
-    public void Seek(TimeSpan position) => UpdateOutput(_equalizer, PreferExclusive, position);
+    public void Seek(TimeSpan position) => UpdateOutput(_equalizer, position);
 
     public void SetEqualizer(ParametricEqualizer? equalizer, TimeSpan? position = null)
     {
@@ -153,20 +157,11 @@ public sealed class LocalPlayer : IDisposable
             return;
         }
 
-        UpdateOutput(equalizer, PreferExclusive, position);
+        UpdateOutput(equalizer, position);
         _equalizer = equalizer;
     }
 
-    public void SetPreferExclusive(bool enabled, TimeSpan? position = null)
-    {
-        if (PreferExclusive == enabled && position is null)
-        {
-            return;
-        }
-
-        UpdateOutput(_equalizer, enabled, position);
-        PreferExclusive = enabled;
-    }
+    public void SetPreferExclusive(bool enabled) => PreferExclusive = enabled;
 
     public void ResetEqualizerOutput(ParametricEqualizer? equalizer, TimeSpan? position = null)
     {
@@ -175,7 +170,7 @@ public sealed class LocalPlayer : IDisposable
         ReleaseOutputAt(target);
     }
 
-    private void UpdateOutput(ParametricEqualizer? equalizer, bool preferExclusive, TimeSpan? position)
+    private void UpdateOutput(ParametricEqualizer? equalizer, TimeSpan? position)
     {
         if (Track is not { } track || _reader is not { } reader)
         {
@@ -188,7 +183,7 @@ public sealed class LocalPlayer : IDisposable
             return;
         }
 
-        RestartSession(reader, track, equalizer, preferExclusive, position);
+        RestartSession(reader, track, equalizer, CurrentOutputPreference, position);
     }
 
     private void RestartSession(WaveStream reader, TrackDetails track, ParametricEqualizer? equalizer,
@@ -281,12 +276,13 @@ public sealed class LocalPlayer : IDisposable
         try
         {
             PlaybackSnapshot snapshot = GetSnapshot();
-            return new OutputCheckpoint(snapshot.Position, snapshot.IsPlaying, player?.DeviceId, IsOutputLost(snapshot.Error));
+            return new OutputCheckpoint(snapshot.Position, snapshot.IsPlaying, player?.DeviceId,
+                IsOutputLost(snapshot.Error), CurrentOutputPreference);
         }
         catch (COMException)
         {
             return new OutputCheckpoint(_session?.LastPosition ?? _startPosition,
-                player?.PlaybackState == PlaybackState.Playing, player?.DeviceId, OutputLost: false);
+                player?.PlaybackState == PlaybackState.Playing, player?.DeviceId, false, CurrentOutputPreference);
         }
     }
 
@@ -301,7 +297,7 @@ public sealed class LocalPlayer : IDisposable
         _startPosition = checkpoint.Position;
         try
         {
-            RestartSession(reader, track, _equalizer, PreferExclusive, checkpoint.Position);
+            RestartSession(reader, track, _equalizer, checkpoint.PreferExclusive, checkpoint.Position);
             if (checkpoint.OutputLost || IsOutputDifferentFrom(checkpoint.DeviceId))
             {
                 SuspendOutputAt(checkpoint.Position);
@@ -318,7 +314,8 @@ public sealed class LocalPlayer : IDisposable
         }
     }
 
-    private readonly record struct OutputCheckpoint(TimeSpan Position, bool WasPlaying, string? DeviceId, bool OutputLost);
+    private readonly record struct OutputCheckpoint(
+        TimeSpan Position, bool WasPlaying, string? DeviceId, bool OutputLost, bool PreferExclusive);
 
     private TimeSpan ReadPositionForRestart()
     {
@@ -412,11 +409,13 @@ public sealed class LocalPlayer : IDisposable
         public Exception? Error { get; private set; }
         public TimeSpan LastPosition { get; set; }
         public bool IsEqualized { get; }
+        public bool PreferExclusive { get; }
         public PlaybackMode Mode { get; }
         public ExclusiveFallback? Fallback { get; }
 
         public PlaybackSession(WaveStream reader, ParametricEqualizer? equalizer, bool preferExclusive)
         {
+            PreferExclusive = preferExclusive;
             IWaveProvider input = equalizer?.CreateOutput(reader) ?? reader;
             IsEqualized = !ReferenceEquals(input, reader);
             WasapiPlayer? exclusive = null;

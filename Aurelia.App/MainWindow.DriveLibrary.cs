@@ -1,6 +1,8 @@
 using Aurelia.App.Drive;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 
 namespace Aurelia.App;
 
@@ -10,6 +12,42 @@ public sealed partial class MainWindow
     private IReadOnlySet<DriveTrackId>? _pinnedDriveTracks;
     private int _pinSnapshotVersion;
     private bool _applyingDriveFilter;
+
+    private void DriveTracksPointerWheelChanged(object sender, PointerRoutedEventArgs args)
+    {
+        var wheel = args.GetCurrentPoint(DriveTracks).Properties;
+        if (wheel.IsHorizontalMouseWheel || wheel.MouseWheelDelta == 0)
+        {
+            return;
+        }
+
+        var listScroll = FindDriveListScroll(DriveTracks);
+        bool scrollUp = wheel.MouseWheelDelta > 0;
+        if (listScroll is not null && (scrollUp
+            ? listScroll.VerticalOffset >= 1
+            : listScroll.ScrollableHeight - listScroll.VerticalOffset >= 1))
+        {
+            return;
+        }
+
+        // WinUI consumes wheel input over the list even after it reaches an edge.
+        double offset = MainScroll.VerticalOffset - wheel.MouseWheelDelta / 2.0;
+        MainScroll.ChangeView(null, Math.Clamp(offset, 0, MainScroll.ScrollableHeight), null, disableAnimation: true);
+        args.Handled = true;
+    }
+
+    private static ScrollViewer? FindDriveListScroll(DependencyObject element)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(element); index++)
+        {
+            var child = VisualTreeHelper.GetChild(element, index);
+            if ((child as ScrollViewer ?? FindDriveListScroll(child)) is { } scroll)
+            {
+                return scroll;
+            }
+        }
+        return null;
+    }
 
     private async Task RefreshLibraryAsync(DriveTrack? select = null)
     {

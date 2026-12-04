@@ -141,14 +141,27 @@ public sealed class AudioOutputDiagnosticsTests(ITestOutputHelper log)
         player.Open(wav);
         Assert.Equal(PlaybackMode.Shared, player.Track!.OutputMode);
         player.Seek(TimeSpan.FromSeconds(1));
-        player.SetPreferExclusive(true);
-        Assert.True(player.PreferExclusive);
-        Assert.False(player.GetSnapshot().IsPlaying);
-        Assert.InRange(player.GetSnapshot().Position.TotalMilliseconds, 990, 1010);
-        var mode44 = CheckMode(44100);
-
         player.TogglePlayback();
         await WaitForPlaybackAsync(TimeSpan.FromSeconds(1));
+        var sharedTrack = player.Track;
+        player.SetPreferExclusive(true);
+        Assert.True(player.PreferExclusive);
+        Assert.Same(sharedTrack, player.Track);
+        Assert.True(player.IsOutputModeChangePending);
+        var playingShared = player.GetSnapshot();
+        Assert.True(playingShared.IsPlaying);
+        await WaitForPlaybackAsync(playingShared.Position);
+        player.Seek(TimeSpan.FromSeconds(2));
+        await WaitForPlaybackAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(PlaybackMode.Shared, player.Track!.OutputMode);
+        Assert.True(player.IsOutputModeChangePending);
+        player.TogglePlayback();
+        var paused = player.GetSnapshot();
+        Assert.False(paused.IsPlaying);
+        player.TogglePlayback();
+        Assert.False(player.IsOutputModeChangePending);
+        await WaitForPlaybackAsync(paused.Position);
+        var mode44 = CheckMode(44100);
         player.Seek(TimeSpan.FromSeconds(2));
         await WaitForPlaybackAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(mode44, CheckMode(44100));
@@ -193,10 +206,18 @@ public sealed class AudioOutputDiagnosticsTests(ITestOutputHelper log)
         player.TogglePlayback();
         await WaitForPlaybackAsync(TimeSpan.Zero);
         var before = player.GetSnapshot().Position;
+        var exclusiveTrack = player.Track;
         player.SetPreferExclusive(false);
+        Assert.Same(exclusiveTrack, player.Track);
+        Assert.True(player.IsOutputModeChangePending);
+        await WaitForPlaybackAsync(before);
+        player.TogglePlayback();
+        var pausedBeforeShared = player.GetSnapshot();
+        player.TogglePlayback();
+        Assert.False(player.IsOutputModeChangePending);
         Assert.Equal(PlaybackMode.Shared, player.Track!.OutputMode);
         Assert.Null(player.Track.Fallback);
-        await WaitForPlaybackAsync(before);
+        await WaitForPlaybackAsync(pausedBeforeShared.Position);
 
         PlaybackMode CheckMode(int sampleRate)
         {

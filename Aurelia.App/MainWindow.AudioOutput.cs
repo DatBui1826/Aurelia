@@ -66,12 +66,14 @@ public sealed partial class MainWindow
         return _outputSuspension;
     }
 
-    private async void PreferExclusiveClicked(object sender, RoutedEventArgs args)
+    private void PreferExclusiveClicked(object sender, RoutedEventArgs args)
     {
-        bool requested = ExclusiveCheck.IsChecked == true;
-        TimeSpan? pendingSeek = _seekTimer.IsRunning ? TimeSpan.FromSeconds(Timeline.Value) : null;
-        await RunCommandAsync(() => Task.Run(() => _player.SetPreferExclusive(requested, pendingSeek)));
+        _player.SetPreferExclusive(ExclusiveCheck.IsChecked == true);
+        UpdateExclusiveStatus();
     }
+
+    private void UpdateExclusiveStatus() => ExclusiveStatus.Visibility =
+        _player.IsOutputModeChangePending ? Visibility.Visible : Visibility.Collapsed;
 
     private async void AudioOutputClicked(object sender, RoutedEventArgs args)
     {

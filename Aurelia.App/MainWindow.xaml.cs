@@ -3,6 +3,7 @@ using Aurelia.Audio;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 
 namespace Aurelia.App;
@@ -21,6 +22,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        DriveTracks.AddHandler(UIElement.PointerWheelChangedEvent,
+            new PointerEventHandler(DriveTracksPointerWheelChanged), handledEventsToo: true);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(780, 500));
 
         _displayTimer = DispatcherQueue.CreateTimer();
@@ -154,6 +157,7 @@ public sealed partial class MainWindow : Window
         Duration.Text = FormatTime(track?.Duration ?? TimeSpan.Zero);
         FormatDetails.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
         AudioOutputStatus.Visibility = _player.IsOutputSuspended ? Visibility.Visible : Visibility.Collapsed;
+        UpdateExclusiveStatus();
         if (track is not null)
         {
             bool hasSession = _player.HasPlaybackSession;
