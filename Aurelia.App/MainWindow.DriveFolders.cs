@@ -58,6 +58,7 @@ public sealed partial class MainWindow
             if (action == FolderAction.Forget && selected is not null)
             {
                 bool removed = await Task.Run(() => _library.ForgetFolder(selected, cancellationToken), cancellationToken);
+                await RefreshLibraryAsync();
                 ShowDriveStatus(InfoBarSeverity.Informational, removed ? $"Đã bỏ theo dõi thư mục {selected.Name}." :
                     "Danh sách theo dõi đã thay đổi. Hãy mở lại Quản lý thư mục.");
                 return;

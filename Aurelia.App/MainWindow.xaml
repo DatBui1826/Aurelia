@@ -34,6 +34,9 @@
                 <TextBlock Text="Thư viện Google Drive" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <TextBox x:Name="DriveSearchBox" PlaceholderText="Tìm bài, nghệ sĩ, album hoặc tên file" IsEnabled="False"
                     AutomationProperties.Name="Tìm bài, nghệ sĩ, album hoặc tên file" TextChanged="DriveSearchChanged" />
+                <ComboBox x:Name="DriveFolderFilterBox" HorizontalAlignment="Stretch" Visibility="Collapsed" IsEnabled="False"
+                    PlaceholderText="Tất cả thư mục" DisplayMemberPath="Label" SelectionChanged="DriveFolderChanged"
+                    AutomationProperties.Name="Lọc theo thư mục Drive" />
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

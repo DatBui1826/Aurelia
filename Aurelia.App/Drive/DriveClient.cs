@@ -23,7 +23,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
     private DriveConnection? _connection;
 
     internal sealed record Import(string AccountId, IReadOnlyList<DriveTrack> Tracks, int Skipped,
-        IReadOnlyList<DriveFolder> Folders, int EmptyFolders);
+        IReadOnlyList<DriveFolderListing> Folders, int EmptyFolders);
     internal sealed record FolderRefresh(IReadOnlyList<DriveFolderListing> Folders, int Unavailable);
     private sealed record AccessToken(string Value, string? RefreshToken, DateTimeOffset ExpiresAt);
 
@@ -39,7 +39,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         progress.Report("Đang đọc các mục đã chọn…");
         var tracks = new List<DriveTrack>();
         int skipped = 0;
-        var folders = new List<DriveFolder>();
+        var folders = new List<DriveFolderListing>();
         int emptyFolders = 0;
         foreach (string fileId in fileIds)
         {
@@ -57,7 +57,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
                         continue;
                     }
 
-                    folders.Add(found.Folder);
+                    folders.Add(found);
                     if (found.Tracks.Count == 0)
                     {
                         emptyFolders++;

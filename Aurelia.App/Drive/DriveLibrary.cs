@@ -4,9 +4,11 @@ using Microsoft.Data.Sqlite;
 namespace Aurelia.App.Drive;
 
 internal readonly record struct DriveTrackId(string AccountId, string FileId);
+internal readonly record struct DriveFolderId(string AccountId, string FolderId);
 
 internal sealed record DriveFolder(string AccountId, string FolderId, string Name, string TrackingId = "");
 internal sealed record DriveFolderListing(DriveFolder Folder, IReadOnlyList<DriveTrack> Tracks);
+internal sealed record DriveFolderMembership(DriveFolderId Id, string Name, IReadOnlySet<DriveTrackId> Tracks);
 
 internal sealed record DriveTrack(string AccountId, string FileId, string Name, long Size, string Revision, string? Md5)
 {
@@ -47,19 +49,68 @@ internal sealed class DriveLibrary(string path)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "DELETE FROM drive_folders WHERE account_id = $account AND folder_id = $folder AND tracking_id = $tracking";
         command.Parameters.AddWithValue("$account", folder.AccountId);
         command.Parameters.AddWithValue("$folder", folder.FolderId);
         command.Parameters.AddWithValue("$tracking", folder.TrackingId);
         cancellationToken.ThrowIfCancellationRequested();
-        return command.ExecuteNonQuery() > 0;
+        bool removed = command.ExecuteNonQuery() > 0;
+        if (removed)
+        {
+            command.CommandText = "DELETE FROM drive_folder_tracks WHERE account_id = $account AND folder_id = $folder AND tracking_id = $tracking";
+            command.ExecuteNonQuery();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return removed;
     }
 
     public IReadOnlyList<DriveLibraryEntry> List()
     {
         using var connection = Open();
+        return ReadTracks(connection);
+    }
+
+    public (IReadOnlyList<DriveLibraryEntry> Tracks, IReadOnlyList<DriveFolderMembership> Folders) ReadContents()
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var tracks = ReadTracks(connection, transaction);
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT f.account_id, f.folder_id, f.name, m.file_id FROM drive_folders AS f
+            LEFT JOIN drive_folder_tracks AS m
+                ON m.account_id = f.account_id AND m.folder_id = f.folder_id AND m.tracking_id = f.tracking_id
+            """;
+        var folders = new Dictionary<DriveFolderId, (string Name, HashSet<DriveTrackId> Tracks)>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var id = new DriveFolderId(reader.GetString(0), reader.GetString(1));
+                if (!folders.TryGetValue(id, out var folder))
+                {
+                    folder = (reader.GetString(2), []);
+                    folders.Add(id, folder);
+                }
+                if (!reader.IsDBNull(3))
+                {
+                    folder.Tracks.Add(new DriveTrackId(id.AccountId, reader.GetString(3)));
+                }
+            }
+        }
+        transaction.Commit();
+        return (tracks, folders.Select(pair => new DriveFolderMembership(pair.Key, pair.Value.Name, pair.Value.Tracks)).ToArray());
+    }
+
+    private static IReadOnlyList<DriveLibraryEntry> ReadTracks(SqliteConnection connection, SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT t.account_id, t.file_id, t.name, t.size, t.revision, t.md5,
                 a.title, a.artist, a.album, b.album_artist, b.disc_number, b.track_number
@@ -176,13 +227,21 @@ internal sealed class DriveLibrary(string path)
 
     public void Save(IEnumerable<DriveTrack> tracks) => Save(tracks, [], CancellationToken.None);
 
-    public TrackChanges Save(IEnumerable<DriveTrack> tracks, IReadOnlyList<DriveFolder> folders, CancellationToken cancellationToken)
+    public TrackChanges Save(IEnumerable<DriveTrack> tracks, IReadOnlyList<DriveFolder> folders, CancellationToken cancellationToken) =>
+        Save(tracks, folders, [], cancellationToken);
+
+    public TrackChanges SaveImport(IEnumerable<DriveTrack> tracks, IReadOnlyList<DriveFolderListing> listings,
+        CancellationToken cancellationToken) => Save(tracks, listings.Select(listing => listing.Folder).ToArray(), listings, cancellationToken);
+
+    private TrackChanges Save(IEnumerable<DriveTrack> tracks, IReadOnlyList<DriveFolder> folders,
+        IReadOnlyList<DriveFolderListing> listings, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         var changes = SaveTracks(connection, transaction, tracks, cancellationToken);
         SaveFolders(connection, transaction, folders, cancellationToken);
+        SaveFolderMemberships(connection, transaction, listings, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
         return changes;
@@ -207,7 +266,7 @@ internal sealed class DriveLibrary(string path)
         var account = command.Parameters.Add("$account", SqliteType.Text);
         var folderId = command.Parameters.Add("$folder", SqliteType.Text);
         var tracking = command.Parameters.Add("$tracking", SqliteType.Text);
-        int checkedFolders = 0;
+        var checkedFolders = new List<DriveFolderListing>();
         var renamed = new List<DriveFolder>();
         var tracks = new List<DriveTrack>();
         foreach (var listing in listings)
@@ -222,7 +281,7 @@ internal sealed class DriveLibrary(string path)
                 continue;
             }
 
-            checkedFolders++;
+            checkedFolders.Add(listing);
             tracks.AddRange(listing.Tracks);
             if (savedName != folder.Name)
             {
@@ -232,9 +291,66 @@ internal sealed class DriveLibrary(string path)
 
         var changes = SaveTracks(connection, transaction, tracks.DistinctBy(track => track.Id), cancellationToken);
         SaveFolders(connection, transaction, renamed, cancellationToken);
+        SaveFolderMemberships(connection, transaction, checkedFolders, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
-        return new FolderRefreshChanges(checkedFolders, changes);
+        return new FolderRefreshChanges(checkedFolders.Count, changes);
+    }
+
+    private static void SaveFolderMemberships(SqliteConnection connection, SqliteTransaction transaction,
+        IReadOnlyList<DriveFolderListing> listings, CancellationToken cancellationToken)
+    {
+        foreach (var listing in listings)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var folder = listing.Folder;
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT f.tracking_id, m.file_id FROM drive_folders AS f
+                LEFT JOIN drive_folder_tracks AS m
+                    ON m.account_id = f.account_id AND m.folder_id = f.folder_id AND m.tracking_id = f.tracking_id
+                WHERE f.account_id = $account AND f.folder_id = $folder
+                """;
+            command.Parameters.AddWithValue("$account", folder.AccountId);
+            command.Parameters.AddWithValue("$folder", folder.FolderId);
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            string trackingId;
+            using (var reader = command.ExecuteReader())
+            {
+                if (!reader.Read())
+                {
+                    continue;
+                }
+                trackingId = reader.GetString(0);
+                do
+                {
+                    if (!reader.IsDBNull(1))
+                    {
+                        existing.Add(reader.GetString(1));
+                    }
+                }
+                while (reader.Read());
+            }
+
+            var members = listing.Tracks.Where(track => track.AccountId == folder.AccountId)
+                .Select(track => track.FileId).ToHashSet(StringComparer.Ordinal);
+            if (existing.SetEquals(members))
+            {
+                continue;
+            }
+            command.Parameters.AddWithValue("$tracking", trackingId);
+            command.CommandText = "DELETE FROM drive_folder_tracks WHERE account_id = $account AND folder_id = $folder AND tracking_id = $tracking";
+            command.ExecuteNonQuery();
+            command.CommandText = "INSERT INTO drive_folder_tracks (account_id, folder_id, tracking_id, file_id) VALUES ($account, $folder, $tracking, $file)";
+            var fileId = command.Parameters.Add("$file", SqliteType.Text);
+            foreach (string member in members)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                fileId.Value = member;
+                command.ExecuteNonQuery();
+            }
+        }
     }
 
     private static TrackChanges SaveTracks(SqliteConnection connection, SqliteTransaction transaction,
@@ -372,6 +488,10 @@ internal sealed class DriveLibrary(string path)
                     account_id TEXT NOT NULL, folder_id TEXT NOT NULL, name TEXT NOT NULL,
                     tracking_id TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY (account_id, folder_id)
+                );
+                CREATE TABLE IF NOT EXISTS drive_folder_tracks (
+                    account_id TEXT NOT NULL, folder_id TEXT NOT NULL, tracking_id TEXT NOT NULL, file_id TEXT NOT NULL,
+                    PRIMARY KEY (account_id, folder_id, tracking_id, file_id)
                 );
                 CREATE TABLE IF NOT EXISTS drive_audio_tags (
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,

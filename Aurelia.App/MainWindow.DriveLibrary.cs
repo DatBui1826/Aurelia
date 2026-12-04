@@ -14,7 +14,11 @@ public sealed partial class MainWindow
     private async Task RefreshLibraryAsync(DriveTrack? select = null)
     {
         int version = ++_pinSnapshotVersion;
-        var (library, pinned) = await Task.Run(() => (new DriveLibraryFilter(_library.List()), ReadPinnedDriveTracks()));
+        var (library, pinned) = await Task.Run(() =>
+        {
+            var (tracks, folders) = _library.ReadContents();
+            return (new DriveLibraryFilter(tracks, folders), ReadPinnedDriveTracks());
+        });
         if (_closing)
         {
             return;
@@ -25,7 +29,7 @@ public sealed partial class MainWindow
         {
             SetPinnedDriveTracks(pinned);
         }
-        ApplyDriveLibraryFilter(select?.Id, refreshAlbums: true);
+        ApplyDriveLibraryFilter(select?.Id, refreshChoices: true);
     }
 
     private IReadOnlySet<DriveTrackId>? ReadPinnedDriveTracks()
@@ -41,6 +45,8 @@ public sealed partial class MainWindow
     }
 
     private void DriveSearchChanged(object sender, TextChangedEventArgs args) => ApplyDriveLibraryFilter();
+
+    private void DriveFolderChanged(object sender, SelectionChangedEventArgs args) => ApplyDriveLibraryFilter(selectFirst: true);
 
     private async void DriveAlbumChanged(object sender, SelectionChangedEventArgs args)
     {
@@ -125,10 +131,10 @@ public sealed partial class MainWindow
         }
     }
 
-    private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshAlbums = false, bool selectFirst = false)
+    private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshChoices = false, bool selectFirst = false)
     {
         if (_closing || _applyingDriveFilter || DriveSearchBox is null || DriveAlbumFilterBox is null ||
-            DrivePinnedOnlyCheck is null || DriveTracks is null)
+            DriveFolderFilterBox is null || DrivePinnedOnlyCheck is null || DriveTracks is null)
         {
             return;
         }
@@ -141,20 +147,27 @@ public sealed partial class MainWindow
         try
         {
             DriveAlbumId? album = SelectedDriveAlbum?.Id;
-            if (refreshAlbums)
+            DriveFolderId? folder = (DriveFolderFilterBox.SelectedItem as DriveFolderOption)?.Id;
+            if (refreshChoices)
             {
+                DriveFolderOption[] folders = [new(null, "Tất cả thư mục"), .. _driveLibrary.Folders];
+                var selectedFolder = folders.FirstOrDefault(option => option.Id == folder) ?? folders[0];
+                DriveFolderFilterBox.ItemsSource = folders;
+                DriveFolderFilterBox.SelectedItem = selectedFolder;
+                folder = selectedFolder.Id;
                 DriveAlbum[] albums = [new(null, "Tất cả album", []), .. _driveLibrary.Albums];
                 var selectedAlbum = albums.FirstOrDefault(option => option.Id == album) ?? albums[0];
                 DriveAlbumFilterBox.ItemsSource = albums;
                 DriveAlbumFilterBox.SelectedItem = selectedAlbum;
                 album = selectedAlbum.Id;
             }
-            var visible = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null, album);
+            var visible = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null, album, folder);
             DriveTracks.ItemsSource = visible;
             DriveTracks.Visibility = visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyLibrary.Visibility = visible.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-            EmptyLibrary.Text = _driveLibrary.Count == 0 ? "Chưa có bài từ Google Drive." :
-                onlyPinned && string.IsNullOrWhiteSpace(query) && album is null ? "Chưa có bài đã giữ ngoại tuyến." :
+            EmptyLibrary.Text = folder is not null && !onlyPinned && album is null && string.IsNullOrWhiteSpace(query)
+                ? "Chưa có bài trong danh sách đã đọc của thư mục này." : _driveLibrary.Count == 0 ? "Chưa có bài từ Google Drive." :
+                onlyPinned && string.IsNullOrWhiteSpace(query) && album is null && folder is null ? "Chưa có bài đã giữ ngoại tuyến." :
                 "Không tìm thấy bài phù hợp.";
             DriveTracks.SelectedItem = visible.FirstOrDefault(row => row.Track.Id == selectedId) ??
                 visible.FirstOrDefault(row => row.Track.Id == previousId) ??

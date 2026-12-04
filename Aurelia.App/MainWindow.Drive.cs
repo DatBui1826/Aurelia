@@ -67,11 +67,8 @@ public sealed partial class MainWindow
                 {
                     _driveQueue = null;
                 }
-                await Task.Run(() => _library.Save(result.Tracks, result.Folders, cancellationToken), cancellationToken);
-            }
-            if (result.Tracks.Count > 0)
-            {
-                await RefreshLibraryAsync(result.Tracks[0]);
+                await Task.Run(() => _library.SaveImport(result.Tracks, result.Folders, cancellationToken), cancellationToken);
+                await RefreshLibraryAsync(result.Tracks.FirstOrDefault());
             }
             if (_closing)
             {
@@ -401,6 +398,8 @@ public sealed partial class MainWindow
         DriveOfflineButton.Content = _selectedTrackPinned == true ? "Bỏ giữ ngoại tuyến" : "Giữ ngoại tuyến";
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
+        DriveFolderFilterBox.Visibility = _driveLibrary.Folders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DriveFolderFilterBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Folders.Count > 0;
         DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
         UpdateDriveAlbumOfflineControls(ready);
         DrivePinnedOnlyCheck.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;

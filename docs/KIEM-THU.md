@@ -14,6 +14,7 @@
 12. Trong **Thêm từ Google Drive**, chọn thư mục có FLAC, file định dạng khác và một thư mục con. Ghi lại số FLAC trực tiếp mà Drive trả về với quyền hiện tại. Nếu thiếu bài, chọn file đó trực tiếp rồi thử chọn lại thư mục. Xác nhận thư viện không có bản trùng và chỉ tải nội dung khi phát hoặc giữ ngoại tuyến.
 13. Chọn thư mục rồi mở lại Aurelia. Trên Drive, đổi tên một bài đã cấp quyền và chuyển thêm một FLAC đã cấp quyền vào thư mục. Bấm **Cập nhật thư mục**. Kiểm tra số bài mới và số bài đổi thông tin, sau đó bấm lại và xác nhận cả hai số về 0. Thử chuyển một bài ra ngoài thư mục và xác nhận mục đã nhập vẫn còn trong thư viện.
 14. Lưu hai thư mục rồi mở **Quản lý thư mục** từ mũi tên cạnh **Cập nhật thư mục**. Cập nhật riêng một thư mục và xác nhận thư mục kia chưa được quét. Bỏ theo dõi một thư mục, mở lại ứng dụng rồi xác nhận thư mục đó đã rời danh sách cập nhật, còn bài đã nhập vẫn xuất hiện trong thư viện.
+15. Chọn hai thư mục có các FLAC khác nhau và nhập thêm một FLAC riêng. Kiểm tra **Tất cả thư mục**, lọc riêng từng thư mục rồi kết hợp với ô tìm kiếm và bộ lọc ngoại tuyến. Mở lại ứng dụng và kiểm tra danh sách. Chuyển một bài đã cấp quyền giữa hai thư mục rồi cập nhật cả hai. Xác nhận bài đổi nhóm theo thư mục, còn tổng số bài trong thư viện giữ nguyên.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 

@@ -6,13 +6,15 @@ namespace Aurelia.App.Drive;
 internal readonly record struct DriveAlbumId(string AccountId, string Title, string Artist);
 
 internal sealed record DriveAlbum(DriveAlbumId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
+internal sealed record DriveFolderOption(DriveFolderId? Id, string Label);
 
 internal sealed class DriveLibraryFilter
 {
     private readonly IReadOnlyList<DriveLibraryEntry> _tracks;
     private readonly (DriveLibraryEntry Row, string SearchText, DriveAlbumId? Album)[] _entries;
+    private readonly Dictionary<DriveFolderId, IReadOnlySet<DriveTrackId>> _folderTracks;
 
-    public DriveLibraryFilter(IReadOnlyList<DriveLibraryEntry> tracks)
+    public DriveLibraryFilter(IReadOnlyList<DriveLibraryEntry> tracks, IReadOnlyList<DriveFolderMembership>? folders = null)
     {
         _tracks = tracks;
         _entries = tracks.Select(row => (row, SearchKey(row.Tags is null ? row.FileName :
@@ -24,22 +26,38 @@ internal sealed class DriveLibraryFilter
                     AlbumLabel(album.First().Row.Tags!, group.Count() > 1 ? index + 1 : null),
                     OrderAlbum(album.Select(entry => entry.Row)).Select(row => row.Track).ToArray())))
             .OrderBy(album => album.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        folders ??= [];
+        _folderTracks = folders.ToDictionary(folder => folder.Id, folder => folder.Tracks);
+        Folders = folders.GroupBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(group => group.OrderBy(folder => folder.Id.AccountId, StringComparer.Ordinal)
+                .ThenBy(folder => folder.Id.FolderId, StringComparer.Ordinal)
+                .Select((folder, index) => new DriveFolderOption(folder.Id,
+                    group.Count() == 1 ? folder.Name : $"{folder.Name} · {folder.Id.FolderId} ({index + 1})")))
+            .OrderBy(folder => folder.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
     public int Count => _tracks.Count;
     public IReadOnlyList<DriveAlbum> Albums { get; }
+    public IReadOnlyList<DriveFolderOption> Folders { get; }
 
     public DriveLibraryEntry? Find(DriveTrackId id) => _tracks.FirstOrDefault(row => row.Track.Id == id);
 
-    public IReadOnlyList<DriveLibraryEntry> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null, DriveAlbumId? album = null)
+    public IReadOnlyList<DriveLibraryEntry> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null, DriveAlbumId? album = null,
+        DriveFolderId? folder = null)
     {
+        IReadOnlySet<DriveTrackId>? members = null;
+        if (folder is { } id && !_folderTracks.TryGetValue(id, out members))
+        {
+            return [];
+        }
         string[] terms = SearchKey(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (terms.Length == 0 && pinned is null && album is null)
+        if (terms.Length == 0 && pinned is null && album is null && members is null)
         {
             return _tracks;
         }
 
         var rows = _entries.Where(entry => (album is null || album == entry.Album) &&
+            (members is null || members.Contains(entry.Row.Track.Id)) &&
             (pinned is null || pinned.Contains(entry.Row.Track.Id)) &&
             terms.All(term => entry.SearchText.Contains(term, StringComparison.Ordinal))).Select(entry => entry.Row);
         return (album is null ? rows : OrderAlbum(rows)).ToArray();
