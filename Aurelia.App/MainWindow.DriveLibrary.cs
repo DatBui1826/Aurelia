@@ -46,7 +46,19 @@ public sealed partial class MainWindow
 
     private void DriveSearchChanged(object sender, TextChangedEventArgs args) => ApplyDriveLibraryFilter();
 
-    private void DriveFolderChanged(object sender, SelectionChangedEventArgs args) => ApplyDriveLibraryFilter(selectFirst: true);
+    private async void DriveFolderChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_applyingDriveFilter)
+        {
+            return;
+        }
+
+        ApplyDriveLibraryFilter(selectFirst: true);
+        if (SelectedDriveFolder?.Id is not null)
+        {
+            await RefreshDrivePinSnapshotAsync();
+        }
+    }
 
     private async void DriveAlbumChanged(object sender, SelectionChangedEventArgs args)
     {
@@ -147,10 +159,10 @@ public sealed partial class MainWindow
         try
         {
             DriveAlbumId? album = SelectedDriveAlbum?.Id;
-            DriveFolderId? folder = (DriveFolderFilterBox.SelectedItem as DriveFolderOption)?.Id;
+            DriveFolderId? folder = SelectedDriveFolder?.Id;
             if (refreshChoices)
             {
-                DriveFolderOption[] folders = [new(null, "Tất cả thư mục"), .. _driveLibrary.Folders];
+                DriveFolderOption[] folders = [new(null, "Tất cả thư mục", []), .. _driveLibrary.Folders];
                 var selectedFolder = folders.FirstOrDefault(option => option.Id == folder) ?? folders[0];
                 DriveFolderFilterBox.ItemsSource = folders;
                 DriveFolderFilterBox.SelectedItem = selectedFolder;

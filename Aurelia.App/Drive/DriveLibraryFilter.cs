@@ -6,7 +6,7 @@ namespace Aurelia.App.Drive;
 internal readonly record struct DriveAlbumId(string AccountId, string Title, string Artist);
 
 internal sealed record DriveAlbum(DriveAlbumId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
-internal sealed record DriveFolderOption(DriveFolderId? Id, string Label);
+internal sealed record DriveFolderOption(DriveFolderId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
 
 internal sealed class DriveLibraryFilter
 {
@@ -28,11 +28,20 @@ internal sealed class DriveLibraryFilter
             .OrderBy(album => album.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
         folders ??= [];
         _folderTracks = folders.ToDictionary(folder => folder.Id, folder => folder.Tracks);
+        if (folders.Count == 0)
+        {
+            Folders = [];
+            return;
+        }
+
+        var tracksById = tracks.Select((row, index) => (row.Track, Index: index)).ToDictionary(row => row.Track.Id);
         Folders = folders.GroupBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
             .SelectMany(group => group.OrderBy(folder => folder.Id.AccountId, StringComparer.Ordinal)
                 .ThenBy(folder => folder.Id.FolderId, StringComparer.Ordinal)
                 .Select((folder, index) => new DriveFolderOption(folder.Id,
-                    group.Count() == 1 ? folder.Name : $"{folder.Name} · {folder.Id.FolderId} ({index + 1})")))
+                    group.Count() == 1 ? folder.Name : $"{folder.Name} · {folder.Id.FolderId} ({index + 1})",
+                    folder.Tracks.Where(tracksById.ContainsKey).Select(id => tracksById[id])
+                        .OrderBy(row => row.Index).Select(row => row.Track).ToArray())))
             .OrderBy(folder => folder.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 

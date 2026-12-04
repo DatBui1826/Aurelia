@@ -3,9 +3,9 @@ namespace Aurelia.App.Drive;
 internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, DriveCache cache)
 {
     internal sealed record PreparedTrack(DriveTrack Track, DriveCache.CachedTrack File, bool Offline, AudioFileTags? Tags);
-    internal sealed record OfflineAlbumResult(int Saved, int Unavailable, string? FirstUnavailable);
+    internal sealed record OfflineGroupResult(int Saved, int Unavailable, string? FirstUnavailable);
 
-    public async Task<OfflineAlbumResult> KeepAlbumOfflineAsync(IReadOnlyList<DriveTrack> tracks,
+    public async Task<OfflineGroupResult> KeepTracksOfflineAsync(IReadOnlyList<DriveTrack> tracks,
         Action<int, DriveTrack> onPreparing, IProgress<double> progress, CancellationToken cancellationToken)
     {
         int unavailable = 0;
@@ -17,7 +17,7 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
             onPreparing(index + 1, track);
             try
             {
-                var prepared = await PrepareAsync(track, static _ => { }, new AlbumTrackProgress(progress, index, tracks.Count),
+                var prepared = await PrepareAsync(track, static _ => { }, new GroupTrackProgress(progress, index, tracks.Count),
                     cancellationToken, keepOffline: true).ConfigureAwait(false);
                 prepared.File.Dispose();
             }
@@ -29,12 +29,12 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
             progress.Report(100d * (index + 1) / tracks.Count);
         }
 
-        return new OfflineAlbumResult(tracks.Count - unavailable, unavailable, firstUnavailable);
+        return new OfflineGroupResult(tracks.Count - unavailable, unavailable, firstUnavailable);
     }
 
-    private sealed class AlbumTrackProgress(IProgress<double> album, int index, int count) : IProgress<double>
+    private sealed class GroupTrackProgress(IProgress<double> progress, int index, int count) : IProgress<double>
     {
-        public void Report(double percent) => album.Report((100d * index + percent) / count);
+        public void Report(double percent) => progress.Report((100d * index + percent) / count);
     }
 
     public async Task<PreparedTrack> PrepareAsync(DriveTrack selected, Action<DriveTrack> onDownloadStarting,

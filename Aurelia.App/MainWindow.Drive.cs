@@ -310,7 +310,7 @@ public sealed partial class MainWindow
     }
 
     private async Task RunDriveAsync(string initialStatus, Func<IProgress<string>, CancellationToken, Task> command,
-        bool savingAlbum = false, bool allowPlaybackControls = false)
+        bool savingOfflineGroup = false, bool allowPlaybackControls = false)
     {
         if (_closing || _busy || _libraryLoading || _driveCancellation is not null)
         {
@@ -319,12 +319,12 @@ public sealed partial class MainWindow
 
         using var cancellation = new CancellationTokenSource();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-        if (!savingAlbum)
+        if (!savingOfflineGroup)
         {
             timeout.CancelAfter(TimeSpan.FromMinutes(10));
         }
         _driveCancellation = cancellation;
-        _driveAllowsPlaybackControls = savingAlbum || allowPlaybackControls;
+        _driveAllowsPlaybackControls = savingOfflineGroup || allowPlaybackControls;
         _seekTimer.Stop();
         UpdateEnabled();
         ShowDriveStatus(InfoBarSeverity.Informational, initialStatus);
@@ -400,6 +400,7 @@ public sealed partial class MainWindow
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;
         DriveFolderFilterBox.Visibility = _driveLibrary.Folders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         DriveFolderFilterBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Folders.Count > 0;
+        UpdateDriveFolderOfflineControls(ready);
         DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
         UpdateDriveAlbumOfflineControls(ready);
         DrivePinnedOnlyCheck.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;

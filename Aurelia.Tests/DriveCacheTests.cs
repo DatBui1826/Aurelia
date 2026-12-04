@@ -316,12 +316,12 @@ public sealed class DriveCacheTests : IDisposable
         var later = Track("later");
         var cache = new DriveCache(CachePath);
         using (await DownloadAsync(cache, cached)) { }
-        using var handler = new AlbumHttp(_audio, [cached, later]);
+        using var handler = new GroupDownloadHttp(_audio, [cached, later]);
         using var http = new HttpClient(handler);
-        var playback = CreateAlbumPlayback(cache, http, [cached, unavailable, later]);
+        var playback = CreateGroupPlayback(cache, http, [cached, unavailable, later]);
         var progress = new List<double>();
 
-        var result = await playback.KeepAlbumOfflineAsync([cached, unavailable, later], (_, _) => { },
+        var result = await playback.KeepTracksOfflineAsync([cached, unavailable, later], (_, _) => { },
             new InlineProgress<double>(progress.Add), CancellationToken.None);
 
         Assert.Equal(2, result.Saved);
@@ -337,14 +337,48 @@ public sealed class DriveCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task KeepingAFolderUsesItsFullSavedMembershipRegardlessOfLibraryFilters()
+    {
+        var first = Track("01-first");
+        var second = Track("02-second");
+        var otherAccount = first with { AccountId = "other-account" };
+        var standalone = Track("03-standalone");
+        var folderId = new DriveFolderId(first.AccountId, "folder");
+        var filter = new DriveLibraryFilter([new(first, new(null, "Ca sĩ", "Album thử")), new(otherAccount), new(second), new(standalone)],
+            [new(folderId, "Thư mục", new HashSet<DriveTrackId> { second.Id, first.Id }),
+                new(new(otherAccount.AccountId, folderId.FolderId), "Thư mục", new HashSet<DriveTrackId> { otherAccount.Id })]);
+        var folder = Assert.Single(filter.Folders, option => option.Id == folderId);
+        var album = Assert.Single(filter.Albums);
+        var cache = new DriveCache(CachePath);
+        using (await DownloadAsync(cache, first)) { }
+        using var handler = new GroupDownloadHttp(_audio, [first, second, standalone]);
+        using var http = new HttpClient(handler);
+        var playback = CreateGroupPlayback(cache, http, [first, second, standalone, otherAccount]);
+        var prepared = new List<DriveTrack>();
+
+        Assert.Equal(first, Assert.Single(filter.Apply("first", folder: folderId)).Track);
+        Assert.Empty(filter.Apply("first", cache.ListPinnedTrackIds(), album.Id, folderId));
+        var result = await playback.KeepTracksOfflineAsync(folder.Tracks, (_, track) => prepared.Add(track),
+            _progress, CancellationToken.None);
+
+        Assert.Equal(2, result.Saved);
+        Assert.Equal(new[] { first, second }, prepared);
+        Assert.Equal([second.FileId], handler.Downloads);
+        var reopened = new DriveCache(CachePath);
+        Assert.Equal(2, filter.Apply("", reopened.ListPinnedTrackIds(), folder: folderId).Count);
+        Assert.Null(reopened.GetPinnedTrack(standalone));
+        Assert.Null(reopened.GetPinnedTrack(otherAccount));
+    }
+
+    [Fact]
     public async Task CancellingAnAlbumKeepsFinishedTracksAndRetryOnlyDownloadsTheMissingTrack()
     {
         var first = Track("first");
         var second = Track("second");
         var cache = new DriveCache(CachePath);
-        using var handler = new AlbumHttp(_audio, [first, second]);
+        using var handler = new GroupDownloadHttp(_audio, [first, second]);
         using var http = new HttpClient(handler);
-        var playback = CreateAlbumPlayback(cache, http, [first, second]);
+        var playback = CreateGroupPlayback(cache, http, [first, second]);
         using var cancellation = new CancellationTokenSource();
         var cancelDuringSecond = new InlineProgress<double>(percent =>
         {
@@ -354,14 +388,14 @@ public sealed class DriveCacheTests : IDisposable
             }
         });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => playback.KeepAlbumOfflineAsync([first, second],
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => playback.KeepTracksOfflineAsync([first, second],
             (_, _) => { }, cancelDuringSecond, cancellation.Token));
         Assert.Equal(first, cache.GetPinnedTrack(first));
         Assert.Null(cache.GetPinnedTrack(second));
         Assert.Empty(Directory.EnumerateFiles(CachePath, "*.part"));
 
         handler.Downloads.Clear();
-        var retried = await playback.KeepAlbumOfflineAsync([first, second], (_, _) => { }, _progress, CancellationToken.None);
+        var retried = await playback.KeepTracksOfflineAsync([first, second], (_, _) => { }, _progress, CancellationToken.None);
         Assert.Equal(2, retried.Saved);
         Assert.Equal([second.FileId], handler.Downloads);
         Assert.Equal(second, cache.GetPinnedTrack(second));
@@ -373,11 +407,11 @@ public sealed class DriveCacheTests : IDisposable
         var first = Track("first");
         var second = Track("second");
         var cache = new DriveCache(CachePath, maxBytes: _audio.Length);
-        using var handler = new AlbumHttp(_audio, [first, second]);
+        using var handler = new GroupDownloadHttp(_audio, [first, second]);
         using var http = new HttpClient(handler);
-        var playback = CreateAlbumPlayback(cache, http, [first, second]);
+        var playback = CreateGroupPlayback(cache, http, [first, second]);
 
-        var error = await Assert.ThrowsAsync<DriveException>(() => playback.KeepAlbumOfflineAsync([first, second],
+        var error = await Assert.ThrowsAsync<DriveException>(() => playback.KeepTracksOfflineAsync([first, second],
             (_, _) => { }, _progress, CancellationToken.None));
 
         Assert.Contains("Bộ nhớ đệm đang đầy", error.Message);
@@ -430,7 +464,7 @@ public sealed class DriveCacheTests : IDisposable
         Assert.Equal(_audio, File.ReadAllBytes(retried.Path));
     }
 
-    private DrivePlayback CreateAlbumPlayback(DriveCache cache, HttpClient http, DriveTrack[] tracks)
+    private DrivePlayback CreateGroupPlayback(DriveCache cache, HttpClient http, DriveTrack[] tracks)
     {
         var library = new DriveLibrary(LibraryPath);
         library.Save(tracks);
@@ -473,7 +507,7 @@ public sealed class DriveCacheTests : IDisposable
 
     public void Dispose() => _directory.Delete(recursive: true);
 
-    private sealed class AlbumHttp(byte[] audio, DriveTrack[] available) : HttpMessageHandler
+    private sealed class GroupDownloadHttp(byte[] audio, DriveTrack[] available) : HttpMessageHandler
     {
         public List<string> Downloads { get; } = [];
 

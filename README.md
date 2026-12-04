@@ -133,6 +133,8 @@ Chọn một album rồi bấm **Giữ album ngoại tuyến** để lưu các b
 
 Khi chọn album, Aurelia hiện số bài đã giữ trên tổng số bài đã nhận diện trong album. **Bỏ giữ album** bỏ đánh dấu ngoại tuyến cho toàn bộ album, kể cả các bài được giữ riêng trước đó. Các bản nhạc đã tải vẫn nằm trong bộ nhớ đệm và có thể được dọn khi cần chỗ. Nút **Bộ nhớ đệm** cho phép dọn ngay và giữ lại bài đang mở.
 
+Chọn một thư mục trong **Tất cả thư mục** rồi bấm **Giữ thư mục ngoại tuyến**. Aurelia giữ các bài đã đọc trong thư mục ở lần nhập hoặc cập nhật thành công gần nhất, kể cả các bài đang ẩn bởi tìm kiếm hoặc bộ lọc khác. Số bài đã giữ vẫn hiển thị sau khi mở lại ứng dụng. Nếu hủy hoặc hết chỗ, các bài đã lưu xong vẫn dùng được. Sau khi cập nhật thư mục có thêm bài, bấm lại nút để giữ chúng. Bạn có thể bỏ giữ từng bài như trước.
+
 Khi có mạng, Aurelia kiểm tra lại quyền truy cập và phiên bản file trước khi phát. Nếu không kết nối được với Google, bạn có thể nghe bản đã tải của tài khoản Drive đang kết nối và xem lời đã lưu trên máy. Nếu Google báo file đã xóa hoặc mất quyền, cần cấp lại quyền hoặc chọn lại file để nghe từ Drive hay từ bộ nhớ đệm.
 
 Aurelia lưu kết nối Drive bằng mã hóa theo tài khoản Windows. Nếu Google báo quyền đã hết hạn hoặc bạn cần đổi tài khoản, bấm **Kết nối lại**. **Ngắt kết nối** xóa thông tin đăng nhập đã lưu trên máy và giữ danh sách bài. Khi dự án Google dùng **External / Testing**, bạn có thể cần kết nối lại sau 7 ngày.

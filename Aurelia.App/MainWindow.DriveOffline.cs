@@ -11,30 +11,40 @@ public sealed partial class MainWindow
     private int _pinReadVersion;
 
     private DriveAlbum? SelectedDriveAlbum => DriveAlbumFilterBox?.SelectedItem as DriveAlbum;
+    private DriveFolderOption? SelectedDriveFolder => DriveFolderFilterBox?.SelectedItem as DriveFolderOption;
 
     private async void DriveAlbumOfflineClicked(object sender, RoutedEventArgs args)
     {
-        if (SelectedDriveAlbum is not { Id: not null } album)
+        if (SelectedDriveAlbum is { Id: not null } album)
         {
-            return;
+            await KeepDriveTracksOfflineAsync($"album {album.Label}", album.Tracks);
         }
+    }
 
-        await RunDriveAlbumOfflineAsync($"Đang chuẩn bị lưu album {album.Label}…", async (status, cancellationToken) =>
+    private async void DriveFolderOfflineClicked(object sender, RoutedEventArgs args)
+    {
+        if (SelectedDriveFolder is { Id: not null, Tracks.Count: > 0 } folder)
+        {
+            await KeepDriveTracksOfflineAsync($"thư mục {folder.Label}", folder.Tracks);
+        }
+    }
+
+    private Task KeepDriveTracksOfflineAsync(string groupLabel, IReadOnlyList<DriveTrack> tracks) =>
+        RunDriveOfflineGroupAsync($"Đang chuẩn bị lưu {groupLabel}…", async (status, cancellationToken) =>
         {
             var playback = new DrivePlayback(_drive, _library, _cache);
             var progress = CreateDriveProgress(cancellationToken);
-            var result = await Task.Run(() => playback.KeepAlbumOfflineAsync(album.Tracks,
-                (number, track) => status.Report($"Đang giữ bài {number}/{album.Tracks.Count} · {track.Name}…"),
+            var result = await Task.Run(() => playback.KeepTracksOfflineAsync(tracks,
+                (number, track) => status.Report($"Đang giữ bài {number}/{tracks.Count} · {track.Name}…"),
                 progress, cancellationToken), cancellationToken);
 
-            string message = $"Đã giữ ngoại tuyến {result.Saved}/{album.Tracks.Count} bài trong album {album.Label}.";
+            string message = $"Đã giữ ngoại tuyến {result.Saved}/{tracks.Count} bài trong {groupLabel}.";
             if (result.Unavailable > 0)
             {
                 message += $" Có {result.Unavailable} bài không còn truy cập được. Bài đầu tiên cần kiểm tra là {result.FirstUnavailable}.";
             }
             return (result.Unavailable == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message);
-        }, savingAlbum: true);
-    }
+        }, saving: true);
 
     private async void DriveAlbumUnpinClicked(object sender, RoutedEventArgs args)
     {
@@ -43,16 +53,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        await RunDriveAlbumOfflineAsync($"Đang bỏ giữ album {album.Label}…", async (_, cancellationToken) =>
+        await RunDriveOfflineGroupAsync($"Đang bỏ giữ album {album.Label}…", async (_, cancellationToken) =>
         {
             await Task.Run(() => _cache.Unpin(album.Tracks, cancellationToken), cancellationToken);
             return (InfoBarSeverity.Success, $"Đã bỏ giữ album {album.Label}. Các bản tải có thể được dọn trong Bộ nhớ đệm.");
         });
     }
 
-    private Task RunDriveAlbumOfflineAsync(string initialStatus,
+    private Task RunDriveOfflineGroupAsync(string initialStatus,
         Func<IProgress<string>, CancellationToken, Task<(InfoBarSeverity Severity, string Message)>> change,
-        bool savingAlbum = false) =>
+        bool saving = false) =>
         RunDriveAsync(initialStatus, async (status, cancellationToken) =>
         {
             (InfoBarSeverity Severity, string Message) result;
@@ -68,7 +78,7 @@ public sealed partial class MainWindow
                 {
                     try
                     {
-                        await (savingAlbum ? RefreshLibraryAsync() : RefreshDrivePinSnapshotAsync());
+                        await (saving ? RefreshLibraryAsync() : RefreshDrivePinSnapshotAsync());
                     }
                     catch (Exception exception) when (!completed)
                     {
@@ -79,7 +89,23 @@ public sealed partial class MainWindow
             }
 
             ShowDriveStatus(result.Severity, result.Message);
-        }, savingAlbum);
+        }, savingOfflineGroup: saving);
+
+    private void UpdateDriveFolderOfflineControls(bool ready)
+    {
+        if (SelectedDriveFolder is not { Id: not null } folder)
+        {
+            DriveFolderOfflineSummary.Visibility = Visibility.Collapsed;
+            DriveFolderOfflineButton.IsEnabled = false;
+            return;
+        }
+
+        DriveFolderOfflineSummary.Visibility = Visibility.Visible;
+        DriveFolderOfflineButton.IsEnabled = ready && folder.Tracks.Count > 0;
+        DriveFolderOfflineCount.Text = _pinnedDriveTracks is { } pins
+            ? $"Đã giữ ngoại tuyến {folder.Tracks.Count(track => pins.Contains(track.Id))}/{folder.Tracks.Count} bài"
+            : "Chưa đọc được trạng thái ngoại tuyến của thư mục.";
+    }
 
     private void UpdateDriveAlbumOfflineControls(bool ready)
     {
