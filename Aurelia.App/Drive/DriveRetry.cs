@@ -4,13 +4,14 @@ namespace Aurelia.App.Drive;
 
 internal sealed class DriveException(string message, HttpStatusCode? status = null, bool retryable = false,
     bool networkUnavailable = false, TimeSpan? retryAfter = null, bool fileUnavailable = false, bool needsReconnect = false,
-    Exception? innerException = null) : Exception(message, innerException)
+    Exception? innerException = null, bool confirmedItemUnavailable = false) : Exception(message, innerException)
 {
     public HttpStatusCode? Status { get; } = status;
     public bool Retryable { get; } = retryable;
     public bool NetworkUnavailable { get; } = networkUnavailable;
     public TimeSpan? RetryAfter { get; } = retryAfter;
     public bool FileUnavailable { get; } = fileUnavailable;
+    public bool ConfirmedItemUnavailable { get; } = confirmedItemUnavailable;
     public bool NeedsReconnect { get; } = needsReconnect;
 }
 

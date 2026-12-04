@@ -244,14 +244,17 @@ public sealed class DriveFolderImportTests : IDisposable
         var folders = reopened.ListFolders(accountId);
         Assert.Equal(2, folders.Count);
         var result = await savedConnection.RefreshFoldersAsync(accountId, folders, new Progress<string>(), CancellationToken.None);
-        var changes = reopened.SaveFolderRefresh(result.Folders, CancellationToken.None);
+        var changes = reopened.SaveFolderRefresh(result.Folders, CancellationToken.None, result.UnavailableFolders);
 
-        Assert.Equal(1, result.Unavailable);
+        Assert.Equal(missing.FolderId, Assert.Single(result.UnavailableFolders).FolderId);
+        Assert.Equal(1, changes.Unavailable);
         Assert.Equal(1, changes.Tracks.Added);
         Assert.Equal(1, changes.Tracks.Updated);
         Assert.Equal("Tên mới", Assert.Single(result.Folders).Folder.Name);
         var refreshedFolders = reopened.ListFolders(accountId);
-        Assert.Equal(firstScan, Assert.Single(refreshedFolders, folder => folder.FolderId == missing.FolderId).LastSuccessfulScanUtc);
+        var failedFolder = Assert.Single(refreshedFolders, folder => folder.FolderId == missing.FolderId);
+        Assert.Equal(firstScan, failedFolder.LastSuccessfulScanUtc);
+        Assert.Equal(clock.UtcNow, failedFolder.LastUnavailableCheckUtc);
         Assert.Equal(clock.UtcNow, Assert.Single(refreshedFolders, folder => folder.FolderId == selected.FolderId).LastSuccessfulScanUtc);
         Assert.Equal("Tên cũ", Assert.Single(reopened.ListFolders("other-account")).Name);
         Assert.Contains(reopened.List(), row => row.Track.FileId == "missing-file");
@@ -259,6 +262,102 @@ public sealed class DriveFolderImportTests : IDisposable
         Assert.Equal("Tên bài mới.flac", changedTrack.Name);
         Assert.Equal("900150983CD24FB0D6963F7D28E17F72", changedTrack.Revision);
         Assert.Equal(new DriveLibrary.TrackChanges(0, 0), reopened.SaveFolderRefresh(result.Folders, CancellationToken.None).Tracks);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FolderAccessWarningPersistsThroughNetworkFailureAndClearsAfterACompleteSuccess(bool filePermissionDenied)
+    {
+        const string accountId = "test-account";
+        bool canList = false;
+        bool online = true;
+        using var http = new HttpClient(new DriveHttp(uri =>
+        {
+            if (!online)
+            {
+                throw new HttpRequestException(HttpRequestError.NameResolutionError, "Mất mạng trong dữ liệu thử");
+            }
+
+            return uri.AbsolutePath switch
+            {
+                "/drive/v3/files/folder" when !canList && filePermissionDenied => new HttpResponseMessage(HttpStatusCode.Forbidden)
+                {
+                    Content = JsonContent.Create(new { error = new { errors = new[] { new { reason = "appNotAuthorizedToFile" } } } })
+                },
+                "/drive/v3/files/folder" => Json(new { name = "Nhạc", mimeType = "application/vnd.google-apps.folder",
+                    capabilities = new { canListChildren = canList } }),
+                "/drive/v3/files" => Json(new { files = new[] { Flac("song", "Bài.flac") } }),
+                var unexpected => throw new InvalidOperationException(unexpected)
+            };
+        }));
+        var (client, store) = Client(http, "folder");
+        store.Save(new DriveConnection("test-client", accountId, "test-refresh"));
+        string database = Path.Combine(_directory.FullName, "library.db");
+        var originalScan = new DateTimeOffset(2026, 11, 21, 8, 0, 0, TimeSpan.Zero);
+        var clock = new FolderClock(originalScan);
+        var library = new DriveLibrary(database, clock);
+        var folder = new DriveFolder(accountId, "folder", "Nhạc");
+        var track = new DriveTrack(accountId, "song", "Bài.flac", 100, "2", null);
+        library.SaveImport([track], [new(folder, [track]), new(folder with { AccountId = "other" }, [])], CancellationToken.None);
+
+        clock.UtcNow = originalScan.AddHours(1);
+        var blocked = await client.RefreshFoldersAsync(accountId, library.ListFolders(accountId), new Progress<string>(), CancellationToken.None);
+        Assert.Empty(blocked.Folders);
+        Assert.Single(blocked.UnavailableFolders);
+        var changes = library.SaveFolderRefresh(blocked.Folders, CancellationToken.None, blocked.UnavailableFolders);
+        Assert.Equal(1, changes.Unavailable);
+
+        var reopened = new DriveLibrary(database, clock);
+        var saved = Assert.Single(reopened.ListFolders(accountId));
+        Assert.Equal(clock.UtcNow, saved.LastUnavailableCheckUtc);
+        Assert.Equal(originalScan, saved.LastSuccessfulScanUtc);
+        Assert.Null(Assert.Single(reopened.ListFolders("other")).LastUnavailableCheckUtc);
+        Assert.Equal(track.Id, Assert.Single(Assert.Single(reopened.ReadContents().Folders, item => item.Id.AccountId == accountId).Tracks));
+
+        clock.UtcNow = originalScan.AddHours(2);
+        online = false;
+        var networkError = await Assert.ThrowsAsync<DriveException>(() =>
+            client.RefreshFoldersAsync(accountId, [saved], new Progress<string>(), CancellationToken.None));
+        Assert.True(networkError.NetworkUnavailable);
+        Assert.Equal(saved, Assert.Single(reopened.ListFolders(accountId)));
+
+        online = true;
+        canList = true;
+        var restored = await client.RefreshFoldersAsync(accountId, [saved], new Progress<string>(), CancellationToken.None);
+        Assert.Empty(restored.UnavailableFolders);
+        reopened.SaveFolderRefresh(restored.Folders, CancellationToken.None, restored.UnavailableFolders);
+        var recovered = Assert.Single(new DriveLibrary(database).ListFolders(accountId));
+        Assert.Null(recovered.LastUnavailableCheckUtc);
+        Assert.Equal(clock.UtcNow, recovered.LastSuccessfulScanUtc);
+    }
+
+    [Theory]
+    [InlineData("domainPolicy")]
+    [InlineData("insufficientPermissions")]
+    [InlineData(null)]
+    public async Task AmbiguousOrAccountWideForbiddenAbortsTheScanAfterAnEarlierUnavailableFolder(string? reason)
+    {
+        const string accountId = "test-account";
+        using var http = new HttpClient(new DriveHttp(uri => uri.AbsolutePath switch
+        {
+            "/drive/v3/files/missing" => new HttpResponseMessage(HttpStatusCode.NotFound),
+            "/drive/v3/files/folder" => new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = JsonContent.Create(new { error = new { errors = new[] { new { reason } } } })
+            },
+            var unexpected => throw new InvalidOperationException(unexpected)
+        }));
+        var (client, store) = Client(http, "folder");
+        store.Save(new DriveConnection("test-client", accountId, "test-refresh"));
+        var missing = new DriveFolder(accountId, "missing", "Thư mục thiếu");
+        var folder = new DriveFolder(accountId, "folder", "Thư mục khác");
+
+        var error = await Assert.ThrowsAsync<DriveException>(() =>
+            client.RefreshFoldersAsync(accountId, [missing, folder], new Progress<string>(), CancellationToken.None));
+
+        Assert.Equal(HttpStatusCode.Forbidden, error.Status);
+        Assert.False(error.FileUnavailable);
     }
 
     [Fact]
@@ -380,12 +479,15 @@ public sealed class DriveFolderImportTests : IDisposable
         clock.UtcNow = timestamp.AddDays(1);
 
         var stale = library.SaveFolderRefresh([new(oldSelection, [track, track with { FileId = "stale-track" }])], CancellationToken.None);
+        var staleFailure = library.SaveFolderRefresh([], CancellationToken.None, [oldSelection]);
 
         Assert.Equal(0, stale.Checked);
+        Assert.Equal(0, staleFailure.Unavailable);
         Assert.False(library.ForgetFolder(oldSelection));
         var refreshed = Assert.Single(library.ListFolders("account"));
         Assert.Equal("Tên mới", refreshed.Name);
         Assert.Equal(timestamp, refreshed.LastSuccessfulScanUtc);
+        Assert.Null(refreshed.LastUnavailableCheckUtc);
         Assert.Equal("v2", Assert.Single(library.List()).Track.Revision);
         Assert.Equal(current.Id, Assert.Single(Assert.Single(library.ReadContents().Folders).Tracks));
     }

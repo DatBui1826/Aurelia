@@ -119,6 +119,8 @@ Mở mũi tên cạnh **Cập nhật thư mục** rồi chọn **Quản lý thư
 
 Trong **Quản lý thư mục**, mỗi thư mục hiện thời điểm đọc thành công gần nhất theo giờ trên máy. Mốc này được lưu sau khi nhập hoặc cập nhật danh sách, kể cả khi không có bài mới. Nếu lần kiểm tra bị hủy hoặc thư mục tạm thời mất quyền truy cập, Aurelia giữ mốc cũ. Thư mục đã lưu ở phiên bản trước sẽ có mốc sau lần cập nhật thành công tiếp theo.
 
+Nếu Drive báo không đọc được một thư mục, **Quản lý thư mục** hiện cảnh báo cùng thời điểm kiểm tra. Danh sách bài và mốc thành công trước đó vẫn được giữ. Cảnh báo được lưu qua các lần mở app và tự biến mất khi thư mục được đọc thành công. Mất mạng, lỗi quyền của cả lượt kiểm tra hoặc thao tác hủy giữ nguyên trạng thái đã lưu.
+
 Chọn **Tự cập nhật khi mở Aurelia…** trong cùng menu để bật một lượt kiểm tra các thư mục đã theo dõi mỗi lần mở app. Tùy chọn mặc định tắt và được lưu cho từng tài khoản Drive. Aurelia chờ tối đa 30 giây cho lượt kiểm tra Drive. Bạn có thể bấm **Hủy** khi app đang kiểm tra hoặc tiếp tục mở file trên máy. Lượt cập nhật chỉ đọc danh sách bài. File nhạc được tải khi phát hoặc giữ ngoại tuyến.
 
 Chọn thư mục trong **Tất cả thư mục** để xem các bài Aurelia đã đọc được ở lần nhập hoặc cập nhật thành công gần nhất. Bộ lọc dùng được sau khi mở lại ứng dụng, kể cả khi ngoại tuyến, và có thể kết hợp với ô tìm kiếm, album và bộ lọc ngoại tuyến. Với thư mục đã ghi nhớ từ bản cũ, bấm **Cập nhật thư mục** một lần để nạp danh sách bài. Nếu bài được chuyển ra khỏi thư mục, lượt cập nhật sẽ gỡ bài khỏi bộ lọc thư mục đó. Bài vẫn có trong chế độ **Tất cả thư mục**.

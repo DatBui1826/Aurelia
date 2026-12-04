@@ -143,7 +143,8 @@ public sealed partial class MainWindow
         CancellationToken cancellationToken)
     {
         var result = await _drive.RefreshFoldersAsync(accountId, folders, status, cancellationToken);
-        var changes = await Task.Run(() => _library.SaveFolderRefresh(result.Folders, cancellationToken), cancellationToken);
+        var changes = await Task.Run(() => _library.SaveFolderRefresh(result.Folders, cancellationToken, result.UnavailableFolders),
+            cancellationToken);
         if (changes.Checked > 0 && !_closing)
         {
             CancelDriveButton.IsEnabled = false;
@@ -152,11 +153,11 @@ public sealed partial class MainWindow
 
         string message = $"Đã kiểm tra {changes.Checked}/{folders.Count} thư mục với quyền hiện tại. " +
             $"Thêm {changes.Tracks.Added} bài mới, cập nhật {changes.Tracks.Updated} bài.";
-        if (result.Unavailable > 0)
+        if (changes.Unavailable > 0)
         {
-            message += $" Có {result.Unavailable} thư mục không còn truy cập được.";
+            message += $" Có {changes.Unavailable} thư mục không đọc được. Xem trong Quản lý thư mục.";
         }
-        int forgotten = result.Folders.Count - changes.Checked;
+        int forgotten = folders.Count - changes.Checked - changes.Unavailable;
         if (forgotten > 0)
         {
             message += $" Đã bỏ qua kết quả cũ của {forgotten} thư mục có trạng thái theo dõi đã đổi.";
@@ -175,13 +176,20 @@ public sealed partial class MainWindow
         {
             string label = duplicateNames.Contains(folder.Name) ? $"{folder.Name} · {folder.FolderId}" : folder.Name;
             string lastScan = folder.LastSuccessfulScanUtc is { } timestamp
-                ? $"Cập nhật thành công lúc {timestamp.ToLocalTime().ToString("HH:mm:ss 'ngày' dd'/'MM'/'yyyy", CultureInfo.InvariantCulture)}"
+                ? $"Cập nhật thành công lúc {FormatFolderCheckTime(timestamp)}"
                 : "Chưa có thời điểm cập nhật đã lưu";
             var details = new StackPanel { Spacing = 3 };
             details.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
             details.Children.Add(new TextBlock { Text = lastScan, TextWrapping = TextWrapping.Wrap });
+            string accessibleName = $"{label}. {lastScan}";
+            if (folder.LastUnavailableCheckUtc is { } unavailableAt)
+            {
+                string warning = $"Không đọc được lúc {FormatFolderCheckTime(unavailableAt)}";
+                details.Children.Add(new TextBlock { Text = warning, TextWrapping = TextWrapping.Wrap });
+                accessibleName += $". {warning}";
+            }
             var item = new ListViewItem { Content = details, Tag = folder };
-            AutomationProperties.SetName(item, $"{label}. {lastScan}");
+            AutomationProperties.SetName(item, accessibleName);
             list.Items.Add(item);
         }
 
@@ -191,6 +199,11 @@ public sealed partial class MainWindow
         body.Children.Add(forget);
         body.Children.Add(new TextBlock { Text = "Bài đã nhập vẫn nằm trong thư viện khi bạn bỏ theo dõi thư mục.",
             TextWrapping = TextWrapping.Wrap });
+        if (folders.Any(folder => folder.LastUnavailableCheckUtc is not null))
+        {
+            body.Children.Add(new TextBlock { Text = "Với thư mục không đọc được, hãy kiểm tra quyền truy cập hoặc chọn lại qua Thêm từ Google Drive.",
+                TextWrapping = TextWrapping.Wrap });
+        }
         var dialog = new ContentDialog
         {
             XamlRoot = root, Title = "Quản lý thư mục Drive", Content = body, PrimaryButtonText = "Cập nhật tất cả",
@@ -214,4 +227,7 @@ public sealed partial class MainWindow
             _ => (FolderAction.Cancel, null)
         };
     }
+
+    private static string FormatFolderCheckTime(DateTimeOffset timestamp) =>
+        timestamp.ToLocalTime().ToString("HH:mm:ss 'ngày' dd'/'MM'/'yyyy", CultureInfo.InvariantCulture);
 }

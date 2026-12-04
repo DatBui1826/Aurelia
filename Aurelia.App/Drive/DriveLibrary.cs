@@ -9,6 +9,7 @@ internal readonly record struct DriveFolderId(string AccountId, string FolderId)
 internal sealed record DriveFolder(string AccountId, string FolderId, string Name, string TrackingId = "")
 {
     public DateTimeOffset? LastSuccessfulScanUtc { get; init; }
+    public DateTimeOffset? LastUnavailableCheckUtc { get; init; }
 }
 internal sealed record DriveFolderListing(DriveFolder Folder, IReadOnlyList<DriveTrack> Tracks);
 internal sealed record DriveFolderMembership(DriveFolderId Id, string Name, IReadOnlySet<DriveTrackId> Tracks);
@@ -30,14 +31,14 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     internal readonly record struct TrackChanges(int Added, int Updated);
-    internal readonly record struct FolderRefreshChanges(int Checked, TrackChanges Tracks);
+    internal readonly record struct FolderRefreshChanges(int Checked, TrackChanges Tracks, int Unavailable);
 
     public IReadOnlyList<DriveFolder> ListFolders(string accountId, bool startupRefreshOnly = false)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT folder_id, name, tracking_id, last_successful_scan_ms FROM drive_folders
+            SELECT folder_id, name, tracking_id, last_successful_scan_ms, last_unavailable_check_ms FROM drive_folders
             WHERE account_id = $account AND ($startupOnly = 0 OR EXISTS (
                 SELECT 1 FROM drive_startup_folder_refresh WHERE account_id = $account
             )) ORDER BY name COLLATE NOCASE, folder_id
@@ -50,7 +51,8 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
         {
             folders.Add(new DriveFolder(accountId, reader.GetString(0), reader.GetString(1), reader.GetString(2))
             {
-                LastSuccessfulScanUtc = reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3))
+                LastSuccessfulScanUtc = reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                LastUnavailableCheckUtc = reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))
             });
         }
         return folders;
@@ -278,10 +280,12 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
         return changes;
     }
 
-    public FolderRefreshChanges SaveFolderRefresh(IReadOnlyList<DriveFolderListing> listings, CancellationToken cancellationToken)
+    public FolderRefreshChanges SaveFolderRefresh(IReadOnlyList<DriveFolderListing> listings, CancellationToken cancellationToken,
+        IReadOnlyList<DriveFolder>? unavailableFolders = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (listings.Count == 0)
+        unavailableFolders ??= [];
+        if (listings.Count == 0 && unavailableFolders.Count == 0)
         {
             return default;
         }
@@ -318,11 +322,28 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
         }
 
         var changes = SaveTracks(connection, transaction, tracks.DistinctBy(track => track.Id), cancellationToken);
-        SaveFolders(connection, transaction, scanned, _clock.GetUtcNow(), cancellationToken);
+        var checkedAt = _clock.GetUtcNow();
+        SaveFolders(connection, transaction, scanned, checkedAt, cancellationToken);
         SaveFolderMemberships(connection, transaction, checkedFolders, cancellationToken);
+
+        command.CommandText = """
+            UPDATE drive_folders SET last_unavailable_check_ms = $checkedAt
+            WHERE account_id = $account AND folder_id = $folder AND tracking_id = $tracking
+            """;
+        command.Parameters.AddWithValue("$checkedAt", checkedAt.ToUnixTimeMilliseconds());
+        int unavailable = 0;
+        foreach (var folder in unavailableFolders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            account.Value = folder.AccountId;
+            folderId.Value = folder.FolderId;
+            tracking.Value = folder.TrackingId;
+            unavailable += command.ExecuteNonQuery();
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
-        return new FolderRefreshChanges(checkedFolders.Count, changes);
+        return new FolderRefreshChanges(checkedFolders.Count, changes, unavailable);
     }
 
     private static void SaveFolderMemberships(SqliteConnection connection, SqliteTransaction transaction,
@@ -447,9 +468,11 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
             INSERT INTO drive_folders (account_id, folder_id, name, tracking_id, last_successful_scan_ms)
             VALUES ($account, $folder, $name, lower(hex(randomblob(16))), $scannedAt)
             ON CONFLICT (account_id, folder_id) DO UPDATE SET name = excluded.name,
-                last_successful_scan_ms = COALESCE(excluded.last_successful_scan_ms, drive_folders.last_successful_scan_ms)
+                last_successful_scan_ms = COALESCE(excluded.last_successful_scan_ms, drive_folders.last_successful_scan_ms),
+                last_unavailable_check_ms = CASE WHEN $scannedAt IS NULL THEN drive_folders.last_unavailable_check_ms END
             WHERE drive_folders.name IS NOT excluded.name OR
-                ($scannedAt IS NOT NULL AND drive_folders.last_successful_scan_ms IS NOT $scannedAt)
+                ($scannedAt IS NOT NULL AND (drive_folders.last_successful_scan_ms IS NOT $scannedAt OR
+                    drive_folders.last_unavailable_check_ms IS NOT NULL))
             """;
         var account = command.Parameters.Add("$account", SqliteType.Text);
         var id = command.Parameters.Add("$folder", SqliteType.Text);
@@ -521,6 +544,7 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
                     account_id TEXT NOT NULL, folder_id TEXT NOT NULL, name TEXT NOT NULL,
                     tracking_id TEXT NOT NULL DEFAULT '',
                     last_successful_scan_ms INTEGER,
+                    last_unavailable_check_ms INTEGER,
                     PRIMARY KEY (account_id, folder_id)
                 );
                 CREATE TABLE IF NOT EXISTS drive_folder_tracks (
@@ -544,6 +568,7 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
             command.ExecuteNonQuery();
             EnsureFolderColumn(connection, "tracking_id", "ALTER TABLE drive_folders ADD COLUMN tracking_id TEXT NOT NULL DEFAULT ''");
             EnsureFolderColumn(connection, "last_successful_scan_ms", "ALTER TABLE drive_folders ADD COLUMN last_successful_scan_ms INTEGER");
+            EnsureFolderColumn(connection, "last_unavailable_check_ms", "ALTER TABLE drive_folders ADD COLUMN last_unavailable_check_ms INTEGER");
             return connection;
         }
         catch

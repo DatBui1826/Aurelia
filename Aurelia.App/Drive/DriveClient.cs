@@ -24,7 +24,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
 
     internal sealed record Import(string AccountId, IReadOnlyList<DriveTrack> Tracks, int Skipped,
         IReadOnlyList<DriveFolderListing> Folders, int EmptyFolders);
-    internal sealed record FolderRefresh(IReadOnlyList<DriveFolderListing> Folders, int Unavailable);
+    internal sealed record FolderRefresh(IReadOnlyList<DriveFolderListing> Folders, IReadOnlyList<DriveFolder> UnavailableFolders);
     private sealed record AccessToken(string Value, string? RefreshToken, DateTimeOffset ExpiresAt);
 
     public async Task<Import?> ImportAsync(IProgress<string> progress, CancellationToken cancellationToken)
@@ -98,6 +98,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         }
 
         var checkedFolders = new List<DriveFolderListing>();
+        var unavailableFolders = new List<DriveFolder>();
         try
         {
             string token = await GetAccessTokenAsync(accountId, cancellationToken).ConfigureAwait(false);
@@ -110,12 +111,19 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
                         .ConfigureAwait(false) is { } found)
                     {
                         checkedFolders.Add(found);
+                        continue;
                     }
                 }
-                catch (DriveException exception) when (exception.FileUnavailable)
+                catch (DriveException exception) when (exception.ConfirmedItemUnavailable)
                 {
                     // Keep the local reference. The folder may become accessible again later.
                 }
+                catch (DriveException exception) when (exception.Status == HttpStatusCode.Forbidden && exception.FileUnavailable)
+                {
+                    throw new DriveException("Google Drive từ chối lượt cập nhật. Hãy kiểm tra tài khoản đã kết nối và thử lại.",
+                        exception.Status, innerException: exception);
+                }
+                unavailableFolders.Add(folder);
             }
         }
         catch (DriveException exception) when (exception.Status == HttpStatusCode.Unauthorized)
@@ -125,7 +133,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new FolderRefresh(checkedFolders, folders.Count - checkedFolders.Count);
+        return new FolderRefresh(checkedFolders, unavailableFolders);
     }
 
     public async Task<bool> ReconnectAsync(CancellationToken cancellationToken)
@@ -513,6 +521,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         HttpStatusCode status = response.StatusCode;
         bool rateLimited = status == HttpStatusCode.TooManyRequests;
         bool quotaExceeded = false;
+        bool itemPermissionDenied = false;
         if (status == HttpStatusCode.Forbidden)
         {
             try
@@ -529,6 +538,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
                         rateLimited |= reason is "rateLimitExceeded" or "userRateLimitExceeded";
                         quotaExceeded |= reason is "dailyLimitExceeded" or "downloadQuotaExceeded" or "quotaExceeded" or
                             "storageQuotaExceeded";
+                        itemPermissionDenied |= reason is "appNotAuthorizedToFile" or "insufficientFilePermissions";
                     }
                 }
             }
@@ -553,7 +563,8 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
             _ => $"Google Drive không thể {action} (HTTP {(int)status})."
         }, status, retryable: DriveRetry.IsTemporaryStatus(status), retryAfter: retryAfter,
             fileUnavailable: status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound,
-            needsReconnect: status == HttpStatusCode.Unauthorized);
+            needsReconnect: status == HttpStatusCode.Unauthorized,
+            confirmedItemUnavailable: status == HttpStatusCode.NotFound || itemPermissionDenied);
     }
 
     private static string? ReadString(JsonElement json, string property)
