@@ -1,8 +1,11 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Aurelia.App.Drive;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Aurelia.App;
 
@@ -211,12 +214,17 @@ public sealed partial class MainWindow
 
         var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
         var openInDrive = new HyperlinkButton { Content = "Mở trên Google Drive", IsEnabled = false };
+        var copyLink = new Button { Content = "Sao chép liên kết", IsEnabled = false };
+        var copyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetLiveSetting(copyStatus, AutomationLiveSetting.Polite);
         var folderActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         folderActions.Children.Add(forget);
         folderActions.Children.Add(openInDrive);
+        folderActions.Children.Add(copyLink);
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(list);
         body.Children.Add(folderActions);
+        body.Children.Add(copyStatus);
         body.Children.Add(new TextBlock { Text = "Bài đã nhập vẫn nằm trong thư viện khi bạn bỏ theo dõi thư mục.",
             TextWrapping = TextWrapping.Wrap });
         var dialog = new ContentDialog
@@ -232,7 +240,29 @@ public sealed partial class MainWindow
             var folder = SelectedFolder();
             forget.IsEnabled = dialog.IsSecondaryButtonEnabled = folder is not null;
             openInDrive.NavigateUri = folder?.BrowserUri;
-            openInDrive.IsEnabled = openInDrive.NavigateUri is not null;
+            openInDrive.IsEnabled = copyLink.IsEnabled = openInDrive.NavigateUri is not null;
+            copyStatus.Visibility = Visibility.Collapsed;
+        };
+        copyLink.Click += (_, _) =>
+        {
+            if (openInDrive.NavigateUri is not { } uri)
+            {
+                return;
+            }
+
+            try
+            {
+                var content = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+                content.SetText(uri.AbsoluteUri);
+                Clipboard.SetContent(content);
+                Clipboard.Flush();
+                copyStatus.Text = "Đã sao chép liên kết thư mục.";
+            }
+            catch (Exception exception) when (exception is COMException or UnauthorizedAccessException)
+            {
+                copyStatus.Text = "Không sao chép được liên kết. Hãy thử lại.";
+            }
+            copyStatus.Visibility = Visibility.Visible;
         };
         DriveFolder? folderToForget = null;
         forget.Click += (_, _) =>

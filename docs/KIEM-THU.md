@@ -22,6 +22,7 @@
 20. Thử cập nhật thư mục đã theo dõi mà tài khoản thử vừa mất quyền đọc. Mở **Quản lý thư mục** và kiểm tra dòng **Không đọc được lúc** cạnh mốc thành công cũ. Mở lại app để kiểm tra cảnh báo và danh sách bài vẫn còn. Thử mất mạng với một thư mục còn quyền và kiểm tra không có dấu cảnh báo mới. Khôi phục quyền, cập nhật lại và kiểm tra cảnh báo biến mất.
 21. Chuẩn bị hai thư mục có cảnh báo cùng một thư mục bình thường. Khôi phục quyền cho một thư mục, rồi bấm **Thử lại thư mục có cảnh báo (2)** trong **Quản lý thư mục**. Kiểm tra lượt thử chỉ xử lý hai thư mục từng có cảnh báo. Khi mở lại hộp thoại, chỉ thư mục chưa khôi phục quyền còn cảnh báo và nút báo **(1)**. Khôi phục quyền thư mục cuối, thử lại và xác nhận nút biến mất.
 22. Trong **Quản lý thư mục**, kiểm tra nút **Mở trên Google Drive** chỉ khả dụng sau khi chọn một thư mục. Thử hai thư mục trùng tên và đối chiếu mã thư mục trên thanh địa chỉ với mục vừa chọn. Thử cả thư mục có cảnh báo, rồi trở về Aurelia và kiểm tra hộp quản lý vẫn mở, các nút thử lại và cập nhật đã chọn vẫn dùng được.
+23. Trong **Quản lý thư mục**, chọn lần lượt hai thư mục có cùng tên và bấm **Sao chép liên kết**. Sau mỗi lượt, dán vào ô văn bản để đối chiếu địa chỉ chứa mã của đúng thư mục. Kiểm tra thông báo sao chép biến mất khi đổi mục và địa chỉ vừa sao chép vẫn dán được sau khi đóng Aurelia.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 
