@@ -13,6 +13,63 @@ public sealed class DriveFolderImportTests : IDisposable
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("Aurelia.FolderImport.");
 
     [Fact]
+    public async Task RetryingWarningsOnlyReadsFoldersStillMarkedFromTheSameAccountAndTrackingGeneration()
+    {
+        const string accountId = "test-account";
+        string database = Path.Combine(_directory.FullName, "library.db");
+        var library = new DriveLibrary(database);
+        var recovered = new DriveFolder(accountId, "recovered", "Có quyền trở lại");
+        var denied = new DriveFolder(accountId, "denied", "Chưa có quyền");
+        var replaced = new DriveFolder(accountId, "replaced", "Đã theo dõi lại");
+        var healed = new DriveFolder(accountId, "healed", "Đã cập nhật ở cửa sổ khác");
+        var newWarning = new DriveFolder(accountId, "new-warning", "Cảnh báo mới");
+        var otherAccount = recovered with { AccountId = "other-account" };
+        var track = new DriveTrack(accountId, "existing", "Bài cũ.flac", 100, "1", null);
+        library.SaveImport([track], [new(recovered, []), new(denied, [track]), new(replaced, []), new(healed, []),
+            new(newWarning, []), new(otherAccount, [])], CancellationToken.None);
+        var before = library.ListFolders(accountId).ToDictionary(folder => folder.FolderId);
+        library.SaveFolderRefresh([], CancellationToken.None,
+            [before[recovered.FolderId], before[denied.FolderId], before[replaced.FolderId], before[healed.FolderId],
+                Assert.Single(library.ListFolders(otherAccount.AccountId))]);
+
+        var reopened = new DriveLibrary(database);
+        var snapshot = reopened.ListFolders(accountId);
+        Assert.True(reopened.ForgetFolder(before[replaced.FolderId]));
+        reopened.SaveImport([], [new(replaced, [])], CancellationToken.None);
+        var trackedAgain = Assert.Single(reopened.ListFolders(accountId), folder => folder.FolderId == replaced.FolderId);
+        reopened.SaveFolderRefresh([new(before[healed.FolderId], [])], CancellationToken.None, [trackedAgain, before[newWarning.FolderId]]);
+        var toRetry = reopened.ListFoldersToRetry(accountId, snapshot);
+
+        Assert.Equal(new[] { recovered.FolderId, denied.FolderId }.Order(), toRetry.Select(folder => folder.FolderId).Order());
+        Assert.All(toRetry, folder => Assert.Equal(accountId, folder.AccountId));
+        Assert.Empty(reopened.ListFoldersToRetry(otherAccount.AccountId, snapshot));
+        var requested = new List<string>();
+        using var http = new HttpClient(new DriveHttp(uri =>
+        {
+            requested.Add(uri.AbsolutePath);
+            return uri.AbsolutePath switch
+            {
+                "/drive/v3/files/recovered" => Folder(recovered.Name),
+                "/drive/v3/files/denied" => new HttpResponseMessage(HttpStatusCode.NotFound),
+                "/drive/v3/files" when QueryHelpers.ParseQuery(uri.Query)["q"] == "'recovered' in parents and trashed = false" =>
+                    Json(new { files = new[] { Flac("new", "Bài mới.flac") } }),
+                var unexpected => throw new InvalidOperationException(unexpected)
+            };
+        }));
+        var (client, store) = Client(http, "folder");
+        store.Save(new DriveConnection("test-client", accountId, "test-refresh"));
+
+        var result = await client.RefreshFoldersAsync(accountId, toRetry, new Progress<string>(), CancellationToken.None);
+        var changes = reopened.SaveFolderRefresh(result.Folders, CancellationToken.None, result.UnavailableFolders);
+        Assert.Equal(1, changes.Checked);
+        Assert.Equal(1, changes.Tracks.Added);
+        Assert.Equal(1, changes.Unavailable);
+        Assert.Equal(new[] { "/drive/v3/files", "/drive/v3/files/denied", "/drive/v3/files/recovered" }, requested.Order());
+        Assert.Equal(denied.FolderId, Assert.Single(reopened.ListFoldersToRetry(accountId, snapshot)).FolderId);
+        Assert.Contains(reopened.List(), row => row.Track.Id == track.Id);
+    }
+
+    [Fact]
     public void LastSuccessfulFolderScanPersistsAndAdvancesEvenWhenNoTracksChange()
     {
         string database = Path.Combine(_directory.FullName, "library.db");

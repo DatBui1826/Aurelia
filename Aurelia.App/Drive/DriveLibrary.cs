@@ -58,6 +58,19 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
         return folders;
     }
 
+    public IReadOnlyList<DriveFolder> ListFoldersToRetry(string accountId, IReadOnlyList<DriveFolder> shownFolders)
+    {
+        var shownWarnings = shownFolders.Where(folder => folder.AccountId == accountId && folder.LastUnavailableCheckUtc is not null)
+            .Select(folder => (folder.FolderId, folder.TrackingId)).ToHashSet();
+        if (shownWarnings.Count == 0)
+        {
+            return [];
+        }
+
+        return ListFolders(accountId).Where(folder => folder.LastUnavailableCheckUtc is not null &&
+            shownWarnings.Contains((folder.FolderId, folder.TrackingId))).ToArray();
+    }
+
     public bool IsStartupFolderRefreshEnabled(string accountId)
     {
         using var connection = Open();

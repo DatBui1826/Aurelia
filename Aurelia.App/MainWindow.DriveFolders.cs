@@ -8,7 +8,7 @@ namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
-    private enum FolderAction { Cancel, RefreshAll, RefreshSelected, Forget }
+    private enum FolderAction { Cancel, RefreshAll, RefreshSelected, RetryUnavailable, Forget }
 
     private async void RefreshDriveFoldersClicked(SplitButton sender, SplitButtonClickEventArgs args)
     {
@@ -48,7 +48,12 @@ public sealed partial class MainWindow
             return;
         }
 
-        string initialStatus = action == FolderAction.Forget ? "Đang bỏ theo dõi thư mục…" : "Đang chuẩn bị cập nhật thư mục…";
+        string initialStatus = action switch
+        {
+            FolderAction.Forget => "Đang bỏ theo dõi thư mục…",
+            FolderAction.RetryUnavailable => "Đang kiểm tra lại các thư mục có cảnh báo…",
+            _ => "Đang chuẩn bị cập nhật thư mục…"
+        };
         await RunDriveAsync(initialStatus, async (status, cancellationToken) =>
         {
             if (await Task.Run(_drive.GetConnectedAccountId, cancellationToken) != snapshot.AccountId)
@@ -64,7 +69,18 @@ public sealed partial class MainWindow
                     "Danh sách theo dõi đã thay đổi. Hãy mở lại Quản lý thư mục.");
                 return;
             }
-            IReadOnlyList<DriveFolder> folders = action == FolderAction.RefreshSelected && selected is not null ? [selected] : snapshot.Folders;
+            IReadOnlyList<DriveFolder> folders = action switch
+            {
+                FolderAction.RefreshSelected when selected is not null => [selected],
+                FolderAction.RetryUnavailable => await Task.Run(() => _library.ListFoldersToRetry(snapshot.AccountId, snapshot.Folders),
+                    cancellationToken),
+                _ => snapshot.Folders
+            };
+            if (folders.Count == 0)
+            {
+                ShowDriveStatus(InfoBarSeverity.Informational, "Các thư mục có cảnh báo trong danh sách vừa mở đã đọc được hoặc đã đổi trạng thái theo dõi.");
+                return;
+            }
             await RefreshDriveFoldersAsync(snapshot.AccountId, folders, status, cancellationToken);
         }, allowPlaybackControls: true);
     }
@@ -199,11 +215,6 @@ public sealed partial class MainWindow
         body.Children.Add(forget);
         body.Children.Add(new TextBlock { Text = "Bài đã nhập vẫn nằm trong thư viện khi bạn bỏ theo dõi thư mục.",
             TextWrapping = TextWrapping.Wrap });
-        if (folders.Any(folder => folder.LastUnavailableCheckUtc is not null))
-        {
-            body.Children.Add(new TextBlock { Text = "Với thư mục không đọc được, hãy kiểm tra quyền truy cập hoặc chọn lại qua Thêm từ Google Drive.",
-                TextWrapping = TextWrapping.Wrap });
-        }
         var dialog = new ContentDialog
         {
             XamlRoot = root, Title = "Quản lý thư mục Drive", Content = body, PrimaryButtonText = "Cập nhật tất cả",
@@ -219,7 +230,26 @@ public sealed partial class MainWindow
             folderToForget = SelectedFolder();
             dialog.Hide();
         };
+
+        bool retryingUnavailable = false;
+        int unavailableCount = folders.Count(folder => folder.LastUnavailableCheckUtc is not null);
+        if (unavailableCount > 0)
+        {
+            body.Children.Add(new TextBlock { Text = "Với thư mục không đọc được, hãy kiểm tra quyền truy cập hoặc chọn lại qua Thêm từ Google Drive.",
+                TextWrapping = TextWrapping.Wrap });
+            var retry = new Button { Content = $"Thử lại thư mục có cảnh báo ({unavailableCount})" };
+            retry.Click += (_, _) =>
+            {
+                retryingUnavailable = true;
+                dialog.Hide();
+            };
+            body.Children.Add(retry);
+        }
         var result = await dialog.ShowAsync();
+        if (retryingUnavailable)
+        {
+            return (FolderAction.RetryUnavailable, null);
+        }
         return folderToForget is not null ? (FolderAction.Forget, folderToForget) : result switch
         {
             ContentDialogResult.Primary => (FolderAction.RefreshAll, null),
