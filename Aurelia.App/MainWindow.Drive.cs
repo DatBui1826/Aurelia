@@ -459,12 +459,13 @@ public sealed partial class MainWindow
 
     private void CancelDriveClicked(object sender, RoutedEventArgs args) => _driveCancellation?.Cancel();
 
-    private void ShowDriveStatus(InfoBarSeverity severity, string message)
+    private void ShowDriveStatus(InfoBarSeverity severity, string message, Button? actionButton = null)
     {
         if (!_closing)
         {
             DriveNotice.Severity = severity;
             DriveNotice.Message = message;
+            DriveNotice.ActionButton = actionButton;
             DriveNotice.IsOpen = true;
         }
     }

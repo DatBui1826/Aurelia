@@ -24,7 +24,10 @@ public sealed partial class MainWindow
         }, allowPlaybackControls: true);
     }
 
-    private async void ManageDriveFoldersClicked(object sender, RoutedEventArgs args)
+    private async void ManageDriveFoldersClicked(object sender, RoutedEventArgs args) =>
+        await ManageDriveFoldersAsync();
+
+    private async Task ManageDriveFoldersAsync(bool startWithWarnings = false)
     {
         (string AccountId, IReadOnlyList<DriveFolder> Folders)? saved = null;
         await RunDriveAsync("Đang đọc thư mục đã lưu…", async (_, cancellationToken) =>
@@ -40,7 +43,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var (action, selected) = await ShowDriveFoldersAsync(root, snapshot.Folders);
+        var (action, selected) = await ShowDriveFoldersAsync(root, snapshot.Folders, startWithWarnings);
         if (action == FolderAction.Cancel || _closing)
         {
             return;
@@ -172,20 +175,23 @@ public sealed partial class MainWindow
 
         string message = $"Đã kiểm tra {changes.Checked}/{folders.Count} thư mục với quyền hiện tại. " +
             $"Thêm {changes.Tracks.Added} bài mới, cập nhật {changes.Tracks.Updated} bài.";
+        Button? actionButton = null;
         if (changes.Unavailable > 0)
         {
-            message += $" Có {changes.Unavailable} thư mục không đọc được. Xem trong Quản lý thư mục.";
+            message += $" Có {changes.Unavailable} thư mục không đọc được.";
+            actionButton = new Button { Content = "Xem cảnh báo" };
+            actionButton.Click += async (_, _) => await ManageDriveFoldersAsync(startWithWarnings: true);
         }
         int forgotten = folders.Count - changes.Checked - changes.Unavailable;
         if (forgotten > 0)
         {
             message += $" Đã bỏ qua kết quả cũ của {forgotten} thư mục có trạng thái theo dõi đã đổi.";
         }
-        ShowDriveStatus(changes.Checked == folders.Count ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message);
+        ShowDriveStatus(changes.Checked == folders.Count ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message, actionButton);
     }
 
     private static async Task<(FolderAction Action, DriveFolder? Folder)> ShowDriveFoldersAsync(XamlRoot root,
-        IReadOnlyList<DriveFolder> folders)
+        IReadOnlyList<DriveFolder> folders, bool startWithWarnings)
     {
         var list = new ListView { MaxHeight = 260, SelectionMode = ListViewSelectionMode.Single };
         AutomationProperties.SetName(list, "Thư mục Drive đã theo dõi");
@@ -211,7 +217,6 @@ public sealed partial class MainWindow
             var item = new ListViewItem { Content = details, Tag = folder };
             AutomationProperties.SetName(item, accessibleName);
             folderRows.Add(folder, item);
-            list.Items.Add(item);
         }
 
         var search = new TextBox { PlaceholderText = "Tìm theo tên hoặc mã thư mục" };
@@ -220,6 +225,7 @@ public sealed partial class MainWindow
         var warningsOnly = new CheckBox
         {
             Content = "Chỉ hiện cảnh báo",
+            IsChecked = startWithWarnings && unavailableCount > 0,
             Visibility = unavailableCount > 0 ? Visibility.Visible : Visibility.Collapsed
         };
         AutomationProperties.SetName(warningsOnly, "Chỉ hiện thư mục có cảnh báo");
@@ -252,6 +258,7 @@ public sealed partial class MainWindow
         search.TextChanged += (_, _) => ApplyFolderFilters();
         warningsOnly.Checked += (_, _) => ApplyFolderFilters();
         warningsOnly.Unchecked += (_, _) => ApplyFolderFilters();
+        ApplyFolderFilters();
 
         var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
         var openInDrive = new HyperlinkButton { Content = "Mở trên Google Drive", IsEnabled = false };

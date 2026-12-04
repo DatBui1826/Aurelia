@@ -121,6 +121,8 @@ Trong **Quản lý thư mục**, mỗi thư mục hiện thời điểm đọc t
 
 Nếu Drive báo không đọc được một thư mục, **Quản lý thư mục** hiện cảnh báo cùng thời điểm kiểm tra. Danh sách bài và mốc thành công trước đó vẫn được giữ. Cảnh báo được lưu qua các lần mở app và tự biến mất khi thư mục được đọc thành công. Mất mạng, lỗi quyền của cả lượt kiểm tra hoặc thao tác hủy giữ nguyên trạng thái đã lưu.
 
+Bấm **Xem cảnh báo** trên thông báo sau lượt cập nhật để mở **Quản lý thư mục** với bộ lọc **Chỉ hiện cảnh báo** đã bật. Bỏ chọn bộ lọc để xem mọi thư mục đã theo dõi.
+
 Khi có cảnh báo, bấm **Thử lại thư mục có cảnh báo** trong **Quản lý thư mục** để kiểm tra lại nhóm đó. Aurelia bỏ qua thư mục đã đọc được hoặc đã đổi trạng thái theo dõi kể từ khi mở hộp thoại. Sau lượt thử, mở lại **Quản lý thư mục** để xem mục nào vẫn cần kiểm tra quyền.
 
 Chọn một thư mục trong **Quản lý thư mục** rồi bấm **Mở trên Google Drive** để kiểm tra thư mục bằng tài khoản đang dùng trong trình duyệt. Hộp quản lý vẫn mở để bạn cập nhật lại khi quay về. Nếu Drive yêu cầu khóa truy cập dành cho thư mục chia sẻ qua liên kết, hãy dùng liên kết gốc người sở hữu đã gửi.
