@@ -61,4 +61,10 @@ Chạy trên Windows 10 x64 build 19045 với FLAC 24 bit / 44,1 kHz đã đư�
 | Google Drive trả `404` cho mã thử không tồn tại | Aurelia chặn mục đó ở luồng ngoại tuyến. Mục bài có quyền vẫn dùng được. |
 | Google OAuth trả `invalid_grant` cho mã làm mới cố ý sai | Aurelia xóa kết nối thử bị từ chối. Cache và thư viện thử vẫn còn. Sau khi nạp lại kết nối hợp lệ, Aurelia đọc được metadata và phát từ cache qua WASAPI Shared. |
 
-Còn để xác minh trên giao diện với Drive thật gồm bấm **Kết nối lại** và đi hết luồng đăng nhập, cùng ca thu hồi rồi cấp lại quyền của một tệp thử. Kịch bản Windows 11 x64 vẫn đang tạm gác.
+### Kết nối lại và quyền tệp thử
+
+- Trên Windows 10 x64, nút **Kết nối lại** mở Chrome. Sau khi xác nhận tài khoản đọc, Aurelia báo **Đã kết nối Google Drive** và lưu đúng phiên của tài khoản đó trong hồ sơ thử riêng.
+- Trên Drive thật, tài khoản sở hữu đã tạo một tệp FLAC tổng hợp 24 bit / 96 kHz, chia sẻ riêng quyền **Người xem** cho tài khoản đọc, gỡ quyền rồi cấp lại. Danh sách chia sẻ của Drive xác nhận cả hai thay đổi.
+- Trước khi chọn tệp qua **Thêm từ Google Drive**, API trả `404` khi Aurelia dùng phiên tài khoản đọc để kiểm tra tệp. Ca phát trước khi gỡ quyền, phát bị chặn sau khi gỡ và phát lại sau khi cấp quyền cần chạy sau khi đã chọn tệp trong Google Picker.
+
+Kịch bản Windows 11 x64 vẫn đang tạm gác.
