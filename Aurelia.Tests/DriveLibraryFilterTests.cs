@@ -11,6 +11,20 @@ public sealed class DriveLibraryFilterTests
     private static readonly DriveTrack Morning = Track("account-a", "morning", "03 - Bình Minh.flac");
     private static readonly DriveTrack OtherAccount = Track("account-b", "night", "01 - Đêm Thành Phố.flac");
 
+    [Fact]
+    public void FolderSearchMatchesNamesWithoutAccentsAndDistinguishesDuplicateNamesById()
+    {
+        var first = new DriveFolder("account-a", "1First-Id", "Đêm Thành Phố");
+        var second = new DriveFolder("account-a", "1Second_Id", first.Name);
+        var unrelated = new DriveFolder("account-a", "1Morning", "Bình minh");
+        DriveFolder[] folders = [first, second, unrelated];
+
+        Assert.Equal(new[] { first, second }, DriveLibraryFilter.SearchFolders(folders, "  pho\tDEM thanh "));
+        Assert.Equal(second, Assert.Single(DriveLibraryFilter.SearchFolders(folders, "1Second_Id dem")));
+        Assert.Empty(DriveLibraryFilter.SearchFolders(folders, "demo khac"));
+        Assert.Equal(folders, DriveLibraryFilter.SearchFolders(folders, " \t "));
+    }
+
     [Theory]
     [InlineData("dem thanh pho")]
     [InlineData("  PHỐ\tđÊm  ")]

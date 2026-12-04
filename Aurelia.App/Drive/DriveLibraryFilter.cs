@@ -55,6 +55,21 @@ internal sealed class DriveLibraryFilter
 
     public DriveLibraryEntry? Find(DriveTrackId id) => _tracks.FirstOrDefault(row => row.Track.Id == id);
 
+    public static IReadOnlyList<DriveFolder> SearchFolders(IReadOnlyList<DriveFolder> folders, string query)
+    {
+        string[] terms = SearchTerms(query);
+        if (terms.Length == 0)
+        {
+            return folders;
+        }
+
+        return folders.Where(folder =>
+        {
+            string key = SearchKey($"{folder.Name} {folder.FolderId}");
+            return terms.All(term => key.Contains(term, StringComparison.Ordinal));
+        }).ToArray();
+    }
+
     public IReadOnlyList<DriveLibraryEntry> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null, DriveAlbumId? album = null,
         DriveFolderId? folder = null)
     {
@@ -63,7 +78,7 @@ internal sealed class DriveLibraryFilter
         {
             return [];
         }
-        string[] terms = SearchKey(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string[] terms = SearchTerms(query);
         if (terms.Length == 0 && pinned is null && album is null && members is null)
         {
             return _tracks;
@@ -86,6 +101,9 @@ internal sealed class DriveLibraryFilter
         ? new DriveAlbumId(row.Track.AccountId, AlbumKey(album), AlbumKey(tags.AlbumArtist ?? tags.Artist ?? "")) : null;
 
     private static string AlbumKey(string value) => Normalize(value, NormalizationForm.FormC).ToUpperInvariant();
+
+    private static string[] SearchTerms(string query) =>
+        SearchKey(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
     private static string AlbumLabel(AudioFileTags tags, int? accountNumber)
     {

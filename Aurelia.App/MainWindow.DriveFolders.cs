@@ -191,6 +191,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(list, "Thư mục Drive đã theo dõi");
         var duplicateNames = folders.GroupBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var folderRows = new Dictionary<DriveFolder, ListViewItem>();
         foreach (var folder in folders)
         {
             string label = duplicateNames.Contains(folder.Name) ? $"{folder.Name} · {folder.FolderId}" : folder.Name;
@@ -209,8 +210,28 @@ public sealed partial class MainWindow
             }
             var item = new ListViewItem { Content = details, Tag = folder };
             AutomationProperties.SetName(item, accessibleName);
+            folderRows.Add(folder, item);
             list.Items.Add(item);
         }
+
+        var search = new TextBox { PlaceholderText = "Tìm theo tên hoặc mã thư mục" };
+        AutomationProperties.SetName(search, search.PlaceholderText);
+        var emptySearch = new TextBlock { Text = "Không tìm thấy thư mục phù hợp.", Visibility = Visibility.Collapsed };
+        AutomationProperties.SetLiveSetting(emptySearch, AutomationLiveSetting.Polite);
+        search.TextChanged += (_, _) =>
+        {
+            var selected = list.SelectedItem;
+            var matches = DriveLibraryFilter.SearchFolders(folders, search.Text);
+            list.SelectedItem = null;
+            list.Items.Clear();
+            foreach (var match in matches)
+            {
+                list.Items.Add(folderRows[match]);
+            }
+            list.SelectedItem = selected is not null && list.Items.Contains(selected) ? selected : null;
+            list.Visibility = matches.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            emptySearch.Visibility = matches.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        };
 
         var forget = new Button { Content = "Bỏ theo dõi", IsEnabled = false };
         var openInDrive = new HyperlinkButton { Content = "Mở trên Google Drive", IsEnabled = false };
@@ -222,7 +243,9 @@ public sealed partial class MainWindow
         folderActions.Children.Add(openInDrive);
         folderActions.Children.Add(copyLink);
         var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(search);
         body.Children.Add(list);
+        body.Children.Add(emptySearch);
         body.Children.Add(folderActions);
         body.Children.Add(copyStatus);
         body.Children.Add(new TextBlock { Text = "Bài đã nhập vẫn nằm trong thư viện khi bạn bỏ theo dõi thư mục.",

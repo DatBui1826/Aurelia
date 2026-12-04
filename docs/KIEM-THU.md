@@ -23,6 +23,7 @@
 21. Chuẩn bị hai thư mục có cảnh báo cùng một thư mục bình thường. Khôi phục quyền cho một thư mục, rồi bấm **Thử lại thư mục có cảnh báo (2)** trong **Quản lý thư mục**. Kiểm tra lượt thử chỉ xử lý hai thư mục từng có cảnh báo. Khi mở lại hộp thoại, chỉ thư mục chưa khôi phục quyền còn cảnh báo và nút báo **(1)**. Khôi phục quyền thư mục cuối, thử lại và xác nhận nút biến mất.
 22. Trong **Quản lý thư mục**, kiểm tra nút **Mở trên Google Drive** chỉ khả dụng sau khi chọn một thư mục. Thử hai thư mục trùng tên và đối chiếu mã thư mục trên thanh địa chỉ với mục vừa chọn. Thử cả thư mục có cảnh báo, rồi trở về Aurelia và kiểm tra hộp quản lý vẫn mở, các nút thử lại và cập nhật đã chọn vẫn dùng được.
 23. Trong **Quản lý thư mục**, chọn lần lượt hai thư mục có cùng tên và bấm **Sao chép liên kết**. Sau mỗi lượt, dán vào ô văn bản để đối chiếu địa chỉ chứa mã của đúng thư mục. Kiểm tra thông báo sao chép biến mất khi đổi mục và địa chỉ vừa sao chép vẫn dán được sau khi đóng Aurelia.
+24. Tìm thư mục bằng tên tiếng Việt không dấu, rồi dùng một phần mã để tách hai thư mục trùng tên. Chọn một thư mục rồi đổi từ khóa sao cho mục đó biến mất. Kiểm tra các nút dành cho thư mục đã chọn tắt đi và thông báo hiện khi không có kết quả. Xóa từ khóa phải hiện lại danh sách đầy đủ với các nút dành cho mục đã chọn vẫn tắt cho đến khi chọn lại.
 
 Ghi lại phiên bản Windows, thiết bị đầu ra, thông số nguồn, PCM giải mã và WASAPI Shared. Nếu có lỗi, ghi bước làm và thông báo hiện trong Aurelia.
 
