@@ -19,6 +19,36 @@ public sealed class ParametricEqualizerTests(ITestOutputHelper log)
     }
 
     [Theory]
+    [InlineData(EqFilterType.Peaking, 1000)]
+    [InlineData(EqFilterType.LowShelf, 200)]
+    [InlineData(EqFilterType.HighShelf, 5000)]
+    public void ResponseMatchesRenderedGain(EqFilterType type, int frequency)
+    {
+        var equalizer = new ParametricEqualizer(-3, [new EqBand(1000, 6, 1, type), new EqBand(1000, -2, 1)]);
+        float[] output = Render(equalizer, Tone(frequency), SampleRate);
+        double gain = Math.Sqrt(output.Skip(SampleRate / 2).Average(value => value * value)) / (0.2 / Math.Sqrt(2));
+
+        double measured = 20 * Math.Log10(gain);
+        Assert.InRange(equalizer.MeasureResponse(SampleRate).GainAt(frequency), measured - 0.02, measured + 0.02);
+    }
+
+    [Fact]
+    public void ResponsePreampUsesTheCombinedPeakAndRealFilterLimits()
+    {
+        var equalizer = new ParametricEqualizer(-3, [new EqBand(1000, 6.05f, 1), new EqBand(1000, 5, 1), new EqBand(9000, 20, 1)]);
+        var response = equalizer.MeasureResponse(16000);
+        Assert.Equal(8000, response.NyquistHz);
+        Assert.InRange(response.PeakDb, 8.04, 8.06);
+        Assert.Equal(-11.1f, response.RecommendedPreampDb);
+
+        var excess = new ParametricEqualizer(0, [new EqBand(1000, 20, 1), new EqBand(1000, 20, 1)]);
+        Assert.Equal(ParametricEqualizer.MinPreampDb, excess.MeasureResponse(SampleRate).RecommendedPreampDb);
+        var flat = new ParametricEqualizer(-6, [new EqBand(8000, 15, 1)]).MeasureResponse(16000);
+        Assert.Equal(-6, flat.GainAt(1000));
+        Assert.Equal(0, flat.RecommendedPreampDb);
+    }
+
+    [Theory]
     [InlineData(1000, 1.98, 2.01)]
     [InlineData(70, 0.99, 1.02)]
     public void PeakBoostAffectsTheCenterMoreThanDistantFrequencies(int frequency, double minimum, double maximum)

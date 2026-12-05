@@ -84,6 +84,7 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                RequestedTheme = Shell.RequestedTheme,
                 Title = "Bỏ giữ thư mục ngoại tuyến?",
                 Content = new TextBlock
                 {

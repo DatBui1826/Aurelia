@@ -26,6 +26,7 @@ internal sealed partial class EqualizerDialog : ContentDialog
     private readonly TextBox _name = new() { Header = "Tên preset", MaxLength = 80 };
     private readonly Button _save = new() { Content = "Lưu preset" };
     private readonly Button _add = new() { Content = "Thêm dải" };
+    private readonly ComboBox _bandSelector = new() { PlaceholderText = "Chưa có dải", MaxDropDownHeight = 220 };
     private readonly TextBox _preamp = NumberField("Tiền khuếch đại (dB)");
     private readonly StackPanel _bandsPanel = new() { Spacing = 10 };
     private readonly List<BandFields> _bands = [];
@@ -33,7 +34,7 @@ internal sealed partial class EqualizerDialog : ContentDialog
     private bool _updatingPresets;
 
     public EqualizerDialog(WindowId windowId, EqPresetStore store, ParametricEqualizer settings, HeadphonePreset? source,
-        EqAudition? audition, Func<Task>? togglePlayback, Func<ParametricEqualizer, HeadphonePreset?, Task> apply)
+        Func<int?> sampleRate, EqAudition? audition, Func<Task>? togglePlayback, Func<ParametricEqualizer, HeadphonePreset?, Task> apply)
     {
         _windowId = windowId;
         _store = store;
@@ -44,6 +45,7 @@ internal sealed partial class EqualizerDialog : ContentDialog
         PrimaryButtonText = "Áp dụng";
         CloseButtonText = "Đóng";
         DefaultButton = ContentDialogButton.Primary;
+        Resources["ContentDialogMaxWidth"] = 620d;
 
         var import = new Button { Content = "Nhập .txt" };
         var export = new Button { Content = "Xuất .txt" };
@@ -59,10 +61,35 @@ internal sealed partial class EqualizerDialog : ContentDialog
         saveRow.Children.Add(_name);
         saveRow.Children.Add(_save);
 
-        var content = new StackPanel { Spacing = 10, MinWidth = 300 };
+        var content = new StackPanel { Spacing = 8, MinWidth = 250 };
         _presets.HorizontalAlignment = HorizontalAlignment.Stretch;
-        UIElement[] elements = [_notice, CreateHeadphonePicker(), CreateAuditionPanel(togglePlayback), _sourceLink,
-            _presets, saveRow, fileButtons, _preamp, _bandsPanel, _add];
+        var settingsRow = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
+        settingsRow.ColumnDefinitions.Add(new ColumnDefinition());
+        settingsRow.ColumnDefinitions.Add(new ColumnDefinition());
+        settingsRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        settingsRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var preampRow = CreatePreampRow();
+        settingsRow.Children.Add(_presets);
+        settingsRow.Children.Add(preampRow);
+        var presetActions = new StackPanel { Spacing = 8 };
+        presetActions.Children.Add(saveRow);
+        presetActions.Children.Add(fileButtons);
+        var managePresets = new Expander
+        {
+            Header = "Lưu, nhập hoặc xuất preset", HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = presetActions
+        };
+        var chooseBand = new Grid { ColumnSpacing = 8 };
+        chooseBand.ColumnDefinitions.Add(new ColumnDefinition());
+        chooseBand.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _bandSelector.HorizontalAlignment = HorizontalAlignment.Stretch;
+        AutomationProperties.SetName(_bandSelector, "Chọn dải EQ");
+        Grid.SetColumn(_add, 1);
+        chooseBand.Children.Add(_bandSelector);
+        chooseBand.Children.Add(_add);
+
+        InitializeResponse(sampleRate);
+        UIElement[] elements = [_notice, settingsRow, _graph, _responseSummary, chooseBand, _bandsPanel,
+            CreateAuditionPanel(togglePlayback), _sourceLink, CreateHeadphonePicker(), managePresets];
         foreach (UIElement element in elements)
         {
             content.Children.Add(element);
@@ -71,8 +98,28 @@ internal sealed partial class EqualizerDialog : ContentDialog
         _panel = new ContentControl { Content = _scroll, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         Content = _panel;
 
+        void LayoutEditor(double windowWidth)
+        {
+            content.MinWidth = Math.Clamp(windowWidth - 74, 250, 550);
+            bool wide = content.MinWidth >= 490;
+            settingsRow.ColumnSpacing = wide ? 12 : 0;
+            settingsRow.RowSpacing = wide ? 0 : 8;
+            Grid.SetColumnSpan(_presets, wide ? 1 : 2);
+            Grid.SetRow(preampRow, wide ? 0 : 1);
+            Grid.SetColumn(preampRow, wide ? 1 : 0);
+            Grid.SetColumnSpan(preampRow, wide ? 1 : 2);
+        }
+
+        void RootSizeChanged(XamlRoot root, XamlRootChangedEventArgs args) => LayoutEditor(root.Size.Width);
+
         LoadDraft(settings, source);
-        Opened += async (_, _) => await RunIoAsync(() => RefreshPresetsAsync());
+        Opened += async (_, _) =>
+        {
+            LayoutEditor(XamlRoot.Size.Width);
+            XamlRoot.Changed += RootSizeChanged;
+            await RunIoAsync(() => RefreshPresetsAsync());
+        };
+        Closed += (_, _) => XamlRoot.Changed -= RootSizeChanged;
         Closing += OnDialogClosing;
         PrimaryButtonClick += OnApplyClicked;
         _presets.SelectionChanged += (_, _) => LoadSelectedPreset();
@@ -80,9 +127,11 @@ internal sealed partial class EqualizerDialog : ContentDialog
         _save.Click += async (_, _) => await SavePresetAsync();
         import.Click += async (_, _) => await RunIoAsync(ImportAsync);
         export.Click += async (_, _) => await ExportAsync();
+        _bandSelector.SelectionChanged += (_, _) => UpdateSelectedBand();
         _add.Click += (_, _) =>
         {
             AddBand(new EqBand(1000, 0, 1));
+            _bandSelector.SelectedIndex = _bands.Count - 1;
             _bands[^1].Frequency.Focus(FocusState.Programmatic);
         };
     }
@@ -254,14 +303,22 @@ internal sealed partial class EqualizerDialog : ContentDialog
 
     private void LoadFields(ParametricEqualizer settings)
     {
+        _loadingFields = true;
+        _autoPreamp.IsChecked = false;
+        _preamp.IsEnabled = true;
         _preamp.Text = settings.PreampDb.ToString(CultureInfo.CurrentCulture);
         _bands.Clear();
+        _bandSelector.SelectedIndex = -1;
+        _bandSelector.Items.Clear();
         _bandsPanel.Children.Clear();
         foreach (EqBand band in settings.Bands)
         {
             AddBand(band);
         }
         _add.IsEnabled = _bands.Count < ParametricEqualizer.MaxBands;
+        _bandSelector.SelectedIndex = _bands.Count == 0 ? -1 : 0;
+        _loadingFields = false;
+        UpdateSelectedBand();
     }
 
     private void AddBand(EqBand band)
@@ -275,16 +332,24 @@ internal sealed partial class EqualizerDialog : ContentDialog
         fields.Remove.Click += (_, _) =>
         {
             int index = _bands.IndexOf(fields);
+            _loadingFields = true;
+            // Clear WinUI's selection box before removing or renumbering its items.
+            _bandSelector.SelectedIndex = -1;
             _bands.RemoveAt(index);
             _bandsPanel.Children.RemoveAt(index);
+            _bandSelector.Items.RemoveAt(index);
             for (int next = index; next < _bands.Count; next++)
             {
                 _bands[next].SetNumber(next + 1);
             }
             _add.IsEnabled = true;
-            if (index < _bands.Count)
+            _bandSelector.SelectedIndex = Math.Min(index, _bands.Count - 1);
+            _loadingFields = false;
+            UpdateSelectedBand();
+            RefreshResponse();
+            if (_bands.Count > 0)
             {
-                _bands[index].Filter.Focus(FocusState.Programmatic);
+                _bandSelector.Focus(FocusState.Programmatic);
             }
             else
             {
@@ -293,24 +358,64 @@ internal sealed partial class EqualizerDialog : ContentDialog
         };
         _bands.Add(fields);
         fields.SetNumber(_bands.Count);
+        _bandSelector.Items.Add(fields.Choice);
         _bandsPanel.Children.Add(fields.Layout);
+        fields.Frequency.TextChanged += (_, _) => QueueResponse();
+        fields.Gain.TextChanged += (_, _) => QueueResponse();
+        fields.Q.TextChanged += (_, _) => QueueResponse();
+        fields.Filter.SelectionChanged += (_, _) => QueueResponse();
         _add.IsEnabled = _bands.Count < ParametricEqualizer.MaxBands;
     }
 
-    private ParametricEqualizer? ReadFields()
+    private void UpdateSelectedBand()
     {
-        try
+        if (_loadingFields)
         {
-            return new ParametricEqualizer(ReadNumber(_preamp), _bands.Select(fields => new EqBand(
-                ReadNumber(fields.Frequency), ReadNumber(fields.Gain), ReadNumber(fields.Q), (EqFilterType)fields.Filter.SelectedIndex)));
+            return;
         }
-        catch (ArgumentOutOfRangeException)
+        _bandSelector.IsEnabled = _bands.Count > 0;
+        for (int index = 0; index < _bands.Count; index++)
         {
-            Report("Nhập tiền khuếch đại từ -24 đến 0 dB, tần số từ 20 đến 20000 Hz, " +
-                $"mức chỉnh từ {ParametricEqualizer.MinGainDb} đến +{ParametricEqualizer.MaxGainDb} dB và Q từ 0,1 đến 10.",
-                InfoBarSeverity.Error);
+            _bands[index].Layout.Visibility = index == _bandSelector.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        }
+        QueueResponse();
+    }
+
+    private ParametricEqualizer? ReadFields(bool reportError = true)
+    {
+        bool auto = _autoPreamp.IsChecked == true;
+        float preamp = auto ? 0 : ReadNumber(_preamp, ParametricEqualizer.MinPreampDb, ParametricEqualizer.MaxPreampDb);
+        if (float.IsNaN(preamp))
+        {
+            if (reportError)
+            {
+                Report("Nhập tiền khuếch đại từ -24 đến 0 dB.", InfoBarSeverity.Error);
+                _preamp.Focus(FocusState.Programmatic);
+            }
             return null;
         }
+
+        var bands = new EqBand[_bands.Count];
+        for (int index = 0; index < _bands.Count; index++)
+        {
+            BandFields fields = _bands[index];
+            float frequency = ReadNumber(fields.Frequency, ParametricEqualizer.MinFrequencyHz, ParametricEqualizer.MaxFrequencyHz);
+            float gain = ReadNumber(fields.Gain, ParametricEqualizer.MinGainDb, ParametricEqualizer.MaxGainDb);
+            float q = ReadNumber(fields.Q, ParametricEqualizer.MinQ, ParametricEqualizer.MaxQ);
+            if (float.IsNaN(frequency) || float.IsNaN(gain) || float.IsNaN(q))
+            {
+                if (reportError)
+                {
+                    _bandSelector.SelectedIndex = index;
+                    Report($"Dải {index + 1}: nhập tần số từ 20 đến 20000 Hz, mức chỉnh từ -20 đến +20 dB và Q từ 0,1 đến 10.",
+                        InfoBarSeverity.Error);
+                    (float.IsNaN(frequency) ? fields.Frequency : float.IsNaN(gain) ? fields.Gain : fields.Q).Focus(FocusState.Programmatic);
+                }
+                return null;
+            }
+            bands[index] = new EqBand(frequency, gain, q, (EqFilterType)fields.Filter.SelectedIndex);
+        }
+        return new ParametricEqualizer(auto ? MeasureFilters(bands).RecommendedPreampDb : preamp, bands);
     }
 
     private static TextBox NumberField(string header) => new()
@@ -319,24 +424,25 @@ internal sealed partial class EqualizerDialog : ContentDialog
         InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Number) } }
     };
 
-    private static float ReadNumber(TextBox field)
+    private static float ReadNumber(TextBox field, float minimum, float maximum)
     {
         string text = field.Text.Replace('−', '-');
         const NumberStyles style = NumberStyles.Float;
-        return float.TryParse(text, style, CultureInfo.CurrentCulture, out float value) ||
+        bool parsed = float.TryParse(text, style, CultureInfo.CurrentCulture, out float value) ||
             float.TryParse(text, style, Vietnamese, out value) ||
-            float.TryParse(text, style, CultureInfo.InvariantCulture, out value) ? value : float.NaN;
+            float.TryParse(text, style, CultureInfo.InvariantCulture, out value);
+        return parsed && value >= minimum && value <= maximum ? value : float.NaN;
     }
 
     private sealed class BandFields
     {
         public StackPanel Layout { get; } = new() { Spacing = 4 };
+        public ComboBoxItem Choice { get; } = new();
         public ComboBox Filter { get; } = new() { ItemsSource = FilterLabels };
         public Button Remove { get; } = new() { Content = "Bỏ dải" };
         public TextBox Frequency { get; } = NumberField("Tần số (Hz)");
         public TextBox Gain { get; } = NumberField("Mức chỉnh (dB)");
         public TextBox Q { get; } = NumberField("Q");
-        private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
 
         public BandFields(EqBand band)
         {
@@ -346,7 +452,6 @@ internal sealed partial class EqualizerDialog : ContentDialog
             Q.Text = band.Q.ToString(CultureInfo.CurrentCulture);
 
             var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            header.Children.Add(_label);
             header.Children.Add(Filter);
             header.Children.Add(Remove);
             Layout.Children.Add(header);
@@ -364,7 +469,7 @@ internal sealed partial class EqualizerDialog : ContentDialog
 
         public void SetNumber(int number)
         {
-            _label.Text = $"Dải {number}";
+            Choice.Content = $"Dải {number}";
             AutomationProperties.SetName(Filter, $"Dải {number}, loại bộ lọc");
             AutomationProperties.SetName(Remove, $"Bỏ dải {number}");
             AutomationProperties.SetName(Frequency, $"Dải {number}, {Frequency.Header}");

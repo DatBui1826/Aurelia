@@ -93,7 +93,11 @@ public sealed partial class MainWindow
                 if (!_closing && _driveLibrary.Folders.FirstOrDefault(folder => folder.Id == id) is { } option)
                 {
                     DriveNotice.IsOpen = false;
+                    ShowSection(LibrarySection);
+                    LibraryTabs.SelectedItem = LibrarySongs;
+                    ClearLibraryDetail();
                     DriveFolderFilterBox.SelectedItem = option;
+                    ApplyDriveLibraryFilter(selectFirst: true);
                     DriveFolderFilterBox.Focus(FocusState.Programmatic);
                 }
                 else
@@ -159,7 +163,8 @@ public sealed partial class MainWindow
             DriveNotice.IsOpen = false;
             var dialog = new ContentDialog
             {
-                XamlRoot = root, Title = "Tự cập nhật thư mục Drive", Content = body, PrimaryButtonText = "Lưu",
+                XamlRoot = root, RequestedTheme = Shell.RequestedTheme,
+                Title = "Tự cập nhật thư mục Drive", Content = body, PrimaryButtonText = "Lưu",
                 CloseButtonText = "Hủy", DefaultButton = ContentDialogButton.Primary
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary)
@@ -232,7 +237,7 @@ public sealed partial class MainWindow
         ShowDriveStatus(changes.Checked == folders.Count ? InfoBarSeverity.Success : InfoBarSeverity.Warning, message, actionButton);
     }
 
-    private static async Task<(FolderAction Action, IReadOnlyList<DriveFolder> Targets)> ShowDriveFoldersAsync(XamlRoot root,
+    private async Task<(FolderAction Action, IReadOnlyList<DriveFolder> Targets)> ShowDriveFoldersAsync(XamlRoot root,
         IReadOnlyList<DriveFolder> folders, bool startWithWarnings, DriveFolder? initialFolder)
     {
         var list = new ListView { MaxHeight = 260, SelectionMode = ListViewSelectionMode.Single };
@@ -329,7 +334,8 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap });
         var dialog = new ContentDialog
         {
-            XamlRoot = root, Title = "Quản lý thư mục Drive", Content = body, PrimaryButtonText = "Cập nhật tất cả",
+            XamlRoot = root, RequestedTheme = Shell.RequestedTheme,
+            Title = "Quản lý thư mục Drive", Content = body, PrimaryButtonText = "Cập nhật tất cả",
             SecondaryButtonText = "Cập nhật đã chọn", IsSecondaryButtonEnabled = false,
             CloseButtonText = "Đóng", DefaultButton = ContentDialogButton.Close
         };

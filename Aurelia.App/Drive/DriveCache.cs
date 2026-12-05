@@ -72,6 +72,23 @@ internal sealed partial class DriveCache(string directory, long maxBytes = 1024L
         }
     }
 
+    public FileStream? TryOpenMetadata(DriveTrack track)
+    {
+        string path = TrackPath(track);
+        if (!HasCachedCopy(track, path))
+        {
+            return null;
+        }
+        try
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+    }
+
     private static bool HasCachedCopy(DriveTrack track, string path)
     {
         var info = new FileInfo(path);

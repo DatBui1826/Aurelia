@@ -1,0 +1,19 @@
+<UserControl
+    x:Class="Aurelia.App.EqualizerResponseGraph"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border x:Name="Frame" CornerRadius="8" BorderThickness="1" Height="162"
+        BorderBrush="{ThemeResource AureliaBorderBrush}" Background="{ThemeResource AureliaSurfaceBrush}">
+        <Grid x:Name="Chart" Background="Transparent" SizeChanged="ChartSizeChanged"
+            PointerPressed="ChartPointerPressed" PointerMoved="ChartPointerMoved"
+            PointerReleased="ChartPointerReleased" PointerCaptureLost="ChartPointerReleased">
+            <Canvas x:Name="Axes" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                <Polyline x:Name="Curve" Stroke="{ThemeResource AureliaAccentBrush}" StrokeThickness="2" />
+            </Canvas>
+            <Canvas x:Name="Markers" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="AxisStyle" Foreground="{ThemeResource AureliaMutedBrush}" Visibility="Collapsed" />
+            <TextBlock x:Name="MarkerStyle" Foreground="{ThemeResource AureliaTextBrush}" Visibility="Collapsed" />
+        </Grid>
+    </Border>
+</UserControl>

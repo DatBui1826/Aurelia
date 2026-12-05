@@ -44,9 +44,13 @@ dotnet test .\Aurelia.Tests\Aurelia.Tests.csproj -p:Platform=x64 --filter FullyQ
 
 Ca này kiểm tra đồng hồ phát khi tạm dừng, tua, tiếp tục, chuyển PEQ khi có bài đang mở và phát lại sau khi hết bài. Bộ test mặc định bỏ qua ca phần cứng nếu chưa đặt đường dẫn mẫu.
 
+## Khám phá
+
+Chọn **Khám phá** để lọc nội dung mẫu theo thể loại, xem mục **Mới phát hành** và **Bảng xếp hạng**, rồi nghe các đoạn nhạc không lời 30 giây đi kèm ứng dụng. Nút **Lưu để nghe sau** giữ các bài đã chọn trên máy qua những lần mở Aurelia. Các mẫu có thể phát khi ngoại tuyến.
+
 ## EQ tham số
 
-Bấm **EQ tham số** cạnh nút phát để chỉnh tiền khuếch đại, tần số, mức tăng hoặc giảm và Q. Aurelia mở sẵn ba dải và hỗ trợ tối đa 20 dải. **Áp dụng** bật PEQ, còn **Tắt PEQ** và **Bật PEQ** dùng để so sánh. Thiết lập dùng cho FLAC và WAV mono hoặc stereo, kể cả FLAC phát từ Drive. Nếu tăng mức ở một hoặc nhiều dải, hãy hạ tiền khuếch đại để tránh vỡ tiếng.
+Mở **Âm thanh → EQ tham số**. Kéo điểm trên đồ thị để chỉnh tần số và gain, hoặc chọn dải để nhập cả Q. Aurelia mở sẵn ba dải và hỗ trợ tối đa 20 dải. Tùy chọn **Preamp tự động** hạ mức theo đỉnh đáp tuyến ước tính. Thiết lập áp dụng cho FLAC và WAV mono hoặc stereo, kể cả FLAC phát từ Drive.
 
 - Nhập tên và bấm **Lưu preset** để giữ cấu hình trên máy. Khi mở lại Aurelia, chọn trong **Preset đã lưu** và bấm **Áp dụng**. Chọn preset đã lưu để sửa và bấm **Cập nhật preset**.
 - Dùng **Nhập .txt** để nạp file Equalizer APO hoặc `ParametricEQ.txt` của AutoEq vào bộ chỉnh. **Xuất .txt** ghi cấu hình đang chỉnh, kể cả khi bạn chưa áp dụng.

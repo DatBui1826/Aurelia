@@ -7,7 +7,9 @@ public sealed record TrackFormat(int SampleRate, int BitsPerSample, int Channels
 {
     public int ContainerBits { get; init; } = BitsPerSample;
 
-    public static TrackFormat ReadFlac(Stream file)
+    public static TrackFormat ReadFlac(Stream file) => ReadFlac(file, out _);
+
+    public static TrackFormat ReadFlac(Stream file, out TimeSpan? duration)
     {
         Span<byte> header = stackalloc byte[42];
         file.ReadExactly(header);
@@ -26,6 +28,8 @@ public sealed record TrackFormat(int SampleRate, int BitsPerSample, int Channels
             throw new InvalidDataException("Invalid FLAC sample rate or bit depth.");
         }
 
+        long totalSamples = (long)(BinaryPrimitives.ReadUInt64BigEndian(header[18..]) & 0xFFFFFFFFFUL);
+        duration = totalSamples == 0 ? null : TimeSpan.FromSeconds((double)totalSamples / sampleRate);
         return new TrackFormat(sampleRate, bitsPerSample, channels, "FLAC");
     }
 

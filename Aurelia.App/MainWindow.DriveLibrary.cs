@@ -1,8 +1,6 @@
 using Aurelia.App.Drive;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace Aurelia.App;
 
@@ -12,42 +10,6 @@ public sealed partial class MainWindow
     private IReadOnlySet<DriveTrackId>? _pinnedDriveTracks;
     private int _pinSnapshotVersion;
     private bool _applyingDriveFilter;
-
-    private void DriveTracksPointerWheelChanged(object sender, PointerRoutedEventArgs args)
-    {
-        var wheel = args.GetCurrentPoint(DriveTracks).Properties;
-        if (wheel.IsHorizontalMouseWheel || wheel.MouseWheelDelta == 0)
-        {
-            return;
-        }
-
-        var listScroll = FindDriveListScroll(DriveTracks);
-        bool scrollUp = wheel.MouseWheelDelta > 0;
-        if (listScroll is not null && (scrollUp
-            ? listScroll.VerticalOffset >= 1
-            : listScroll.ScrollableHeight - listScroll.VerticalOffset >= 1))
-        {
-            return;
-        }
-
-        // WinUI consumes wheel input over the list even after it reaches an edge.
-        double offset = MainScroll.VerticalOffset - wheel.MouseWheelDelta / 2.0;
-        MainScroll.ChangeView(null, Math.Clamp(offset, 0, MainScroll.ScrollableHeight), null, disableAnimation: true);
-        args.Handled = true;
-    }
-
-    private static ScrollViewer? FindDriveListScroll(DependencyObject element)
-    {
-        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(element); index++)
-        {
-            var child = VisualTreeHelper.GetChild(element, index);
-            if ((child as ScrollViewer ?? FindDriveListScroll(child)) is { } scroll)
-            {
-                return scroll;
-            }
-        }
-        return null;
-    }
 
     private async Task RefreshLibraryAsync(DriveTrack? select = null)
     {
@@ -105,6 +67,10 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (_albumPage is not null && _albumPage.Album != SelectedDriveAlbum?.Id)
+        {
+            _albumPage = null;
+        }
         ApplyDriveLibraryFilter(selectFirst: true);
         if (SelectedDriveAlbum?.Id is not null)
         {
@@ -112,10 +78,10 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void DrivePinnedFilterChanged(object sender, RoutedEventArgs args)
+    private async void LibraryFilterChanged(object sender, SelectionChangedEventArgs args)
     {
         ApplyDriveLibraryFilter();
-        if (DrivePinnedOnlyCheck?.IsChecked == true)
+        if (LibraryOfflineOption is not null && ReferenceEquals(LibraryFilterBox?.SelectedItem, LibraryOfflineOption))
         {
             await RefreshDrivePinSnapshotAsync();
         }
@@ -140,9 +106,9 @@ public sealed partial class MainWindow
     private void SetPinnedDriveTracks(IReadOnlySet<DriveTrackId>? pinned)
     {
         _pinnedDriveTracks = pinned;
-        if (pinned is null && DrivePinnedOnlyCheck.IsChecked == true)
+        if (pinned is null && ReferenceEquals(LibraryFilterBox.SelectedItem, LibraryOfflineOption))
         {
-            DrivePinnedOnlyCheck.IsChecked = false;
+            LibraryFilterBox.SelectedIndex = 0;
         }
     }
 
@@ -171,7 +137,7 @@ public sealed partial class MainWindow
             updated.Remove(track.Id);
         }
         _pinnedDriveTracks = updated;
-        if (DrivePinnedOnlyCheck.IsChecked == true)
+        if (ReferenceEquals(LibraryFilterBox.SelectedItem, LibraryOfflineOption))
         {
             ApplyDriveLibraryFilter();
         }
@@ -184,13 +150,13 @@ public sealed partial class MainWindow
     private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshChoices = false, bool selectFirst = false)
     {
         if (_closing || _applyingDriveFilter || DriveSearchBox is null || DriveAlbumFilterBox is null ||
-            DriveFolderFilterBox is null || DrivePinnedOnlyCheck is null || DriveTracks is null)
+            DriveFolderFilterBox is null || LibraryFilterBox is null || DriveTracks is null || LibraryCards is null)
         {
             return;
         }
 
         DriveTrackId? previousId = selectFirst ? null : SelectedDriveTrack?.Id;
-        bool onlyPinned = DrivePinnedOnlyCheck.IsChecked == true;
+        bool onlyPinned = ReferenceEquals(LibraryFilterBox.SelectedItem, LibraryOfflineOption);
         string query = DriveSearchBox.Text;
 
         _applyingDriveFilter = true;
@@ -211,12 +177,32 @@ public sealed partial class MainWindow
                 DriveAlbumFilterBox.SelectedItem = selectedAlbum;
                 album = selectedAlbum.Id;
             }
-            var visible = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null, album, folder);
-            DriveTracks.ItemsSource = visible;
-            DriveTracks.Visibility = visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            EmptyLibrary.Visibility = visible.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-            EmptyLibrary.Text = folder is not null && !onlyPinned && album is null && string.IsNullOrWhiteSpace(query)
-                ? "Chưa có bài trong danh sách đã đọc của thư mục này." : _driveLibrary.Count == 0 ? "Chưa có bài từ Google Drive." :
+            if (_albumPage?.Album is not null && album is null)
+            {
+                _albumPage = null;
+            }
+            var scopedRows = _driveLibrary.Apply(query, onlyPinned ? _pinnedDriveTracks : null, album, folder,
+                hiResOnly: LibraryFilterBox.SelectedIndex == 1);
+            if (_artistPage is { Artist: { } artist })
+            {
+                scopedRows = scopedRows.Where(row => DriveLibraryFilter.ArtistKey(row) == artist).ToArray();
+            }
+            if (_albumPage is { Album: null })
+            {
+                scopedRows = scopedRows.Where(row => DriveLibraryFilter.AlbumId(row) is null).ToArray();
+            }
+            var visible = OrderLibraryRows(scopedRows, album is not null);
+            if (DriveTracks.ItemsSource is not IReadOnlyList<DriveLibraryEntry> current || !current.SequenceEqual(visible))
+            {
+                DriveTracks.ItemsSource = visible;
+            }
+            RenderLibrary(visible);
+            EmptyLibrary.Text = _driveLibrary.Count == 0 ? "Chưa có bài từ Google Drive." :
+                LibraryFilterBox.SelectedIndex == 1 && string.IsNullOrWhiteSpace(query) && album is null && folder is null
+                ? "Chưa có bài Hi-Res phù hợp. Aurelia đọc thông số FLAC khi có bản tải." :
+                folder is not null && !onlyPinned && album is null && string.IsNullOrWhiteSpace(query)
+                && LibraryFilterBox.SelectedIndex == 0 && _artistPage is null && _albumPage is null
+                ? "Chưa có bài trong danh sách đã đọc của thư mục này." :
                 onlyPinned && string.IsNullOrWhiteSpace(query) && album is null && folder is null ? "Chưa có bài đã giữ ngoại tuyến." :
                 "Không tìm thấy bài phù hợp.";
             DriveTracks.SelectedItem = visible.FirstOrDefault(row => row.Track.Id == selectedId) ??

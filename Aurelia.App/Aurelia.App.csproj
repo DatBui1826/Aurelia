@@ -24,5 +24,6 @@
     <EmbeddedResource Include="Presets/AutoEqCatalog.json" LogicalName="Aurelia.AutoEqCatalog.json" />
     <EmbeddedResource Include="Presets/AutoEq-LICENSE.txt" LogicalName="Aurelia.AutoEq-LICENSE.txt" />
     <None Update="Presets/AutoEq-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="ExploreSamples/*.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

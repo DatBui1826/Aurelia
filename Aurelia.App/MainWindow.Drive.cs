@@ -113,14 +113,16 @@ public sealed partial class MainWindow
         });
     }
 
-    private async void PlayDriveClicked(object sender, RoutedEventArgs args)
+    private async void PlayDriveClicked(object sender, RoutedEventArgs args) => await PlaySelectedDriveAsync();
+
+    private async Task PlaySelectedDriveAsync(bool allowQueue = true)
     {
-        if (SelectedDriveTrack is not { } selected)
+        if (!PlayDriveButton.IsEnabled || SelectedDriveTrack is not { } selected)
         {
             return;
         }
 
-        var queue = DriveQueueCheck.IsChecked == true
+        var queue = allowQueue && DriveQueueCheck.IsChecked == true
             ? new DrivePlaybackQueue(DriveTracks.Items.OfType<DriveLibraryEntry>().Select(row => row.Track), selected) : null;
         _driveQueue = null;
         if (await PlayDriveTrackAsync(selected))
@@ -181,7 +183,7 @@ public sealed partial class MainWindow
                 cancellationToken.ThrowIfCancellationRequested();
                 _loadingDriveTrack = null;
                 UpdateDriveControls();
-                if (track != selected || tags != _driveLibrary.Find(track.Id)?.Tags)
+                if (track != selected || _driveLibrary.Find(track.Id) is not { Format: not null } known || tags != known.Tags)
                 {
                     await RefreshLibraryAsync(track);
                 }
@@ -201,7 +203,8 @@ public sealed partial class MainWindow
                     _playingCacheFile?.Dispose();
                     _playingCacheFile = cached;
                     cached = null;
-                    _playingDriveName = track.Name;
+                    _playingExploreSample = null;
+                    _playingDriveName = tags?.Title ?? track.Name;
                     _openedLyricsTrack = LyricsTrack.ForDriveFile(lyricsKey, path, track.Name, track.Revision, prefetch, offline);
                     prefetch = null;
                     cancellationToken.ThrowIfCancellationRequested();
@@ -222,6 +225,7 @@ public sealed partial class MainWindow
                     ShowDriveStatus(InfoBarSeverity.Informational, "Chưa mở được bài. Bấm Phát bài đã chọn để thử lại.");
                     return;
                 }
+                RememberLibraryTrack(track.Id);
 
                 if (offline)
                 {
@@ -237,7 +241,7 @@ public sealed partial class MainWindow
                 cached?.Dispose();
                 prefetch?.Dispose();
             }
-        });
+        }, playingTrack: true);
         return opened;
     }
 
@@ -255,6 +259,7 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                RequestedTheme = Shell.RequestedTheme,
                 Title = "Bộ nhớ đệm Google Drive",
                 Content = new TextBlock
                 {
@@ -324,7 +329,8 @@ public sealed partial class MainWindow
     }
 
     private async Task RunDriveAsync(string initialStatus, Func<IProgress<string>, CancellationToken, Task> command,
-        bool savingOfflineGroup = false, bool allowPlaybackControls = false, bool refreshingFoldersOnStartup = false)
+        bool savingOfflineGroup = false, bool allowPlaybackControls = false, bool refreshingFoldersOnStartup = false,
+        bool playingTrack = false)
     {
         if (_closing || _libraryLoading || _driveCancellation is not null || (_busy && !refreshingFoldersOnStartup))
         {
@@ -338,6 +344,8 @@ public sealed partial class MainWindow
             timeout.CancelAfter(refreshingFoldersOnStartup ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(10));
         }
         _driveCancellation = cancellation;
+        _driveNoticeForPlayback = playingTrack;
+        UpdateNowDriveStatus();
         _refreshingFoldersOnStartup = refreshingFoldersOnStartup;
         _driveAllowsPlaybackControls = savingOfflineGroup || allowPlaybackControls || refreshingFoldersOnStartup;
         CancelDriveButton.IsEnabled = true;
@@ -383,6 +391,8 @@ public sealed partial class MainWindow
                     InvalidDataException or EndOfStreamException => "File tải về thiếu dữ liệu hoặc sai định dạng FLAC.",
                     System.Text.Json.JsonException => "Không đọc được thông tin Google. Hãy kiểm tra cấu hình OAuth rồi thử lại.",
                     HttpRequestException or OperationCanceledException => "Không kết nối được với Google Drive. Hãy thử lại.",
+                    { HResult: unchecked((int)0x8889000A) } =>
+                        "Đầu ra âm thanh đang được ứng dụng khác sử dụng. Hãy giải phóng thiết bị rồi phát lại.",
                     IOException => "Không đọc hoặc ghi được file trên máy. Hãy kiểm tra dung lượng ổ đĩa rồi thử lại.",
                     _ => $"Không thể hoàn tất thao tác Google Drive. (0x{exception.HResult:X8})"
                 };
@@ -426,14 +436,14 @@ public sealed partial class MainWindow
         UpdateDriveFolderOfflineControls(ready);
         DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
         UpdateDriveAlbumOfflineControls(ready);
-        DrivePinnedOnlyCheck.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;
+        LibraryOfflineOption.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;
         DriveQueueCheck.IsEnabled = ready && (DriveTracks.Items.Count > 0 || DriveQueueCheck.IsChecked == true);
         ReconnectDriveButton.IsEnabled = ready;
         DisconnectDriveButton.IsEnabled = ready && _driveConnected;
         ManageDriveCacheButton.IsEnabled = ready;
         CancelDriveButton.Visibility = _driveCancellation is not null && (!_busy || _refreshingFoldersOnStartup)
             ? Visibility.Visible : Visibility.Collapsed;
-        DriveTracks.IsEnabled = ready || _loadingDriveTrack is not null;
+        LibraryCards.IsItemClickEnabled = ready;
     }
 
     private async void DriveSelectionChanged(object sender, SelectionChangedEventArgs args)

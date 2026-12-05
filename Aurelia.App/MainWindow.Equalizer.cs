@@ -25,10 +25,11 @@ public sealed partial class MainWindow
             settings => SetEqAudioAsync(settings, propagateError: true),
             settings => SetEqAudioAsync(settings, resetOutputOnFailure: true)) : null;
         var dialog = new EqualizerDialog(AppWindow.Id, _eqPresets, current.Settings ?? DefaultEq, current.Source,
-            audition, canAudition ? ToggleEqPlaybackAsync : null,
+            () => _player.Track?.Decoded.SampleRate, audition, canAudition ? ToggleEqPlaybackAsync : null,
             (settings, source) => ChangeEqAsync(_eqSelection.Apply(settings, source), audition?.Draft, propagateError: true))
         {
-            XamlRoot = root
+            XamlRoot = root,
+            RequestedTheme = Shell.RequestedTheme,
         };
         _eqDialog = dialog;
         try

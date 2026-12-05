@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Aurelia.Audio;
 using Microsoft.Data.Sqlite;
 
 namespace Aurelia.App.Drive;
@@ -20,11 +21,23 @@ internal sealed record DriveTrack(string AccountId, string FileId, string Name, 
     internal DriveTrackId Id => new(AccountId, FileId);
 }
 
-internal sealed record DriveLibraryEntry(DriveTrack Track, AudioFileTags? Tags = null)
+internal sealed record DriveAudioFormat(int Bits, int Rate, TimeSpan? Duration)
 {
-    public string Label => string.Join(" · ", new[] { Tags?.Title ?? Track.Name, Tags?.Artist, Tags?.Album }.OfType<string>());
+    public bool IsHiRes => Bits > 16 && Rate > 48000;
+    public string Label => $"FLAC {Bits} bit / {Rate / 1000d:0.###} kHz";
+}
+
+internal sealed record DriveLibraryEntry(DriveTrack Track, AudioFileTags? Tags = null, DriveAudioFormat? Format = null)
+{
+    public string Title => Tags?.Title ?? Track.Name;
+    public string Credits => string.Join(" · ", new[] { Tags?.Artist ?? Tags?.AlbumArtist, Tags?.Album }.OfType<string>());
+    public string Label => string.Join(" · ", new[] { Title, Tags?.Artist, Tags?.Album }.OfType<string>());
     public string FileName => Track.Name;
     public string Details => Tags is null ? FileName : $"{Label}\nFile gốc · {FileName}";
+    public string Quality => Format?.Label ?? "FLAC";
+    public string Length => Format?.Duration is { } duration
+        ? duration.TotalHours >= 1 ? duration.ToString(@"h\:mm\:ss") : duration.ToString(@"m\:ss")
+        : "—";
 }
 
 internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
@@ -160,11 +173,14 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
         command.Transaction = transaction;
         command.CommandText = """
             SELECT t.account_id, t.file_id, t.name, t.size, t.revision, t.md5,
-                a.title, a.artist, a.album, b.album_artist, b.disc_number, b.track_number
+                a.title, a.artist, a.album, b.album_artist, b.disc_number, b.track_number,
+                c.bits, c.rate, c.duration_ticks
             FROM tracks AS t LEFT JOIN drive_audio_tags AS a
                 ON a.account_id = t.account_id AND a.file_id = t.file_id AND a.revision = t.revision
             LEFT JOIN drive_album_tags AS b
                 ON b.account_id = a.account_id AND b.file_id = a.file_id AND b.revision = a.revision
+            LEFT JOIN drive_audio_format AS c
+                ON c.account_id = t.account_id AND c.file_id = t.file_id AND c.revision = t.revision
             ORDER BY t.name COLLATE NOCASE, t.account_id, t.file_id
             """;
         using var reader = command.ExecuteReader();
@@ -173,7 +189,9 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
         {
             var track = new DriveTrack(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3),
                 reader.GetString(4), ReadText(reader, 5));
-            tracks.Add(new DriveLibraryEntry(track, ReadTags(reader, 6)));
+            var format = reader.IsDBNull(12) ? null : new DriveAudioFormat(reader.GetInt32(12), reader.GetInt32(13),
+                reader.IsDBNull(14) ? null : TimeSpan.FromTicks(reader.GetInt64(14)));
+            tracks.Add(new DriveLibraryEntry(track, ReadTags(reader, 6), format));
         }
 
         return tracks;
@@ -194,23 +212,48 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
             command.Parameters.AddWithValue("$file", track.FileId);
             command.Parameters.AddWithValue("$revision", track.Revision);
             command.CommandText = """
-                SELECT b.revision, a.title, a.artist, a.album, b.album_artist, b.disc_number, b.track_number
+                SELECT b.revision, a.title, a.artist, a.album, b.album_artist, b.disc_number, b.track_number, c.revision
                 FROM tracks AS t LEFT JOIN drive_audio_tags AS a
                     ON a.account_id = t.account_id AND a.file_id = t.file_id AND a.revision = t.revision
                 LEFT JOIN drive_album_tags AS b
                     ON b.account_id = a.account_id AND b.file_id = a.file_id AND b.revision = a.revision
+                LEFT JOIN drive_audio_format AS c
+                    ON c.account_id = t.account_id AND c.file_id = t.file_id AND c.revision = t.revision
                 WHERE t.account_id = $account AND t.file_id = $file AND t.revision = $revision
                 """;
+            bool tagsIndexed;
+            AudioFileTags? storedTags;
             using (var reader = command.ExecuteReader())
             {
                 if (!reader.Read())
                 {
                     return null;
                 }
-                if (!reader.IsDBNull(0))
+                tagsIndexed = !reader.IsDBNull(0);
+                storedTags = tagsIndexed ? ReadTags(reader, 1) : null;
+                if (tagsIndexed && !reader.IsDBNull(7))
                 {
-                    return ReadTags(reader, 1);
+                    return storedTags;
                 }
+            }
+
+            if (TryReadDriveFormat(audioPath) is { } format && !cancellationToken.IsCancellationRequested)
+            {
+                command.Parameters.AddWithValue("$bits", format.Bits);
+                command.Parameters.AddWithValue("$rate", format.Rate);
+                command.Parameters.AddWithValue("$duration", (object?)format.Duration?.Ticks ?? DBNull.Value);
+                command.CommandText = """
+                    INSERT INTO drive_audio_format (account_id, file_id, revision, bits, rate, duration_ticks)
+                    SELECT $account, $file, $revision, $bits, $rate, $duration FROM tracks
+                    WHERE account_id = $account AND file_id = $file AND revision = $revision
+                    ON CONFLICT (account_id, file_id) DO UPDATE SET revision = excluded.revision, bits = excluded.bits,
+                        rate = excluded.rate, duration_ticks = excluded.duration_ticks;
+                    """;
+                command.ExecuteNonQuery();
+            }
+            if (tagsIndexed || cancellationToken.IsCancellationRequested)
+            {
+                return storedTags;
             }
 
             using var audio = TagLib.File.Create(audioPath, TagLib.ReadStyle.None);
@@ -260,6 +303,20 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
     }
 
     private static string? ReadText(SqliteDataReader reader, int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
+
+    private static DriveAudioFormat? TryReadDriveFormat(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var format = TrackFormat.ReadFlac(stream, out var duration);
+            return new DriveAudioFormat(format.BitsPerSample, format.SampleRate, duration);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     private static AudioFileTags? ReadTags(SqliteDataReader reader, int start)
     {
@@ -577,6 +634,11 @@ internal sealed class DriveLibrary(string path, TimeProvider? clock = null)
                 CREATE TABLE IF NOT EXISTS drive_album_tags (
                     account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,
                     album_artist TEXT, disc_number INTEGER NOT NULL, track_number INTEGER NOT NULL,
+                    PRIMARY KEY (account_id, file_id)
+                );
+                CREATE TABLE IF NOT EXISTS drive_audio_format (
+                    account_id TEXT NOT NULL, file_id TEXT NOT NULL, revision TEXT NOT NULL,
+                    bits INTEGER NOT NULL, rate INTEGER NOT NULL, duration_ticks INTEGER,
                     PRIMARY KEY (account_id, file_id)
                 );
                 """;

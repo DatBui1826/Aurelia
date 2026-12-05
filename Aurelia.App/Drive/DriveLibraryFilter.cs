@@ -5,7 +5,12 @@ namespace Aurelia.App.Drive;
 
 internal readonly record struct DriveAlbumId(string AccountId, string Title, string Artist);
 
-internal sealed record DriveAlbum(DriveAlbumId? Id, string Label, IReadOnlyList<DriveTrack> Tracks);
+internal sealed record DriveAlbum(DriveAlbumId? Id, string Label, IReadOnlyList<DriveTrack> Tracks, int? AccountNumber = null);
+internal sealed record DriveLibraryCard(string Title, string Subtitle, IReadOnlyList<DriveLibraryEntry> Rows,
+    DriveAlbumId? Album = null, string? Artist = null)
+{
+    public string Label => $"{Title} · {Subtitle}";
+}
 internal sealed record DriveFolderOption(DriveFolderId? Id, string Label, IReadOnlyList<DriveTrack> Tracks, bool HasAccessWarning = false)
 {
     public string DisplayLabel => HasAccessWarning ? $"{Label} · Không đọc được" : Label;
@@ -19,6 +24,7 @@ internal sealed class DriveLibraryFilter
     private readonly IReadOnlyList<DriveLibraryEntry> _tracks;
     private readonly (DriveLibraryEntry Row, string SearchText, DriveAlbumId? Album)[] _entries;
     private readonly Dictionary<DriveFolderId, IReadOnlySet<DriveTrackId>> _folderTracks;
+    private readonly Dictionary<DriveAlbumId, int> _duplicateAlbumAccounts;
 
     public DriveLibraryFilter(IReadOnlyList<DriveLibraryEntry> tracks, IReadOnlyList<DriveFolderMembership>? folders = null)
     {
@@ -30,8 +36,11 @@ internal sealed class DriveLibraryFilter
             .SelectMany(group => group.OrderBy(album => album.Key.AccountId, StringComparer.Ordinal)
                 .Select((album, index) => new DriveAlbum(album.Key,
                     AlbumLabel(album.First().Row.Tags!, group.Count() > 1 ? index + 1 : null),
-                    OrderAlbum(album.Select(entry => entry.Row)).Select(row => row.Track).ToArray())))
+                    OrderAlbum(album.Select(entry => entry.Row)).Select(row => row.Track).ToArray(),
+                    group.Count() > 1 ? index + 1 : null)))
             .OrderBy(album => album.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        _duplicateAlbumAccounts = Albums.Where(album => album.AccountNumber.HasValue)
+            .ToDictionary(album => album.Id!.Value, album => album.AccountNumber!.Value);
         folders ??= [];
         _folderTracks = folders.ToDictionary(folder => folder.Id, folder => folder.Tracks);
         if (folders.Count == 0)
@@ -58,6 +67,29 @@ internal sealed class DriveLibraryFilter
 
     public DriveLibraryEntry? Find(DriveTrackId id) => _tracks.FirstOrDefault(row => row.Track.Id == id);
 
+    public IReadOnlyList<DriveLibraryCard> GroupAlbums(IEnumerable<DriveLibraryEntry> rows) =>
+        rows.GroupBy(AlbumId).Select(group =>
+        {
+            var tags = group.First().Tags;
+            string count = group.Key is { } id && _duplicateAlbumAccounts.TryGetValue(id, out int account)
+                ? $"{group.Count()} bài · Tài khoản Drive {account}"
+                : $"{group.Count()} bài";
+            string? artist = tags?.AlbumArtist ?? tags?.Artist;
+            return new DriveLibraryCard(tags?.Album ?? "Chưa có thông tin album",
+                group.Key is not null && artist is not null ? $"{artist} · {count}" : count,
+                group.ToArray(), Album: group.Key);
+        }).ToArray();
+
+    public static IReadOnlyList<DriveLibraryCard> GroupArtists(IEnumerable<DriveLibraryEntry> rows) =>
+        rows.GroupBy(ArtistKey).Select(group =>
+        {
+            var first = group.First();
+            return new DriveLibraryCard(first.Tags?.Artist ?? first.Tags?.AlbumArtist ?? "Chưa có thông tin nghệ sĩ",
+                $"{group.Count()} bài", group.ToArray(), Artist: group.Key);
+        }).ToArray();
+
+    public static string ArtistKey(DriveLibraryEntry row) => AlbumKey(row.Tags?.Artist ?? row.Tags?.AlbumArtist ?? "");
+
     public static IReadOnlyList<DriveFolder> SearchFolders(IReadOnlyList<DriveFolder> folders, string query,
         bool onlyWarnings = false)
     {
@@ -78,7 +110,7 @@ internal sealed class DriveLibraryFilter
     }
 
     public IReadOnlyList<DriveLibraryEntry> Apply(string query, IReadOnlySet<DriveTrackId>? pinned = null, DriveAlbumId? album = null,
-        DriveFolderId? folder = null)
+        DriveFolderId? folder = null, bool hiResOnly = false)
     {
         IReadOnlySet<DriveTrackId>? members = null;
         if (folder is { } id && !_folderTracks.TryGetValue(id, out members))
@@ -86,7 +118,7 @@ internal sealed class DriveLibraryFilter
             return [];
         }
         string[] terms = SearchTerms(query);
-        if (terms.Length == 0 && pinned is null && album is null && members is null)
+        if (terms.Length == 0 && pinned is null && album is null && members is null && !hiResOnly)
         {
             return _tracks;
         }
@@ -94,6 +126,7 @@ internal sealed class DriveLibraryFilter
         var rows = _entries.Where(entry => (album is null || album == entry.Album) &&
             (members is null || members.Contains(entry.Row.Track.Id)) &&
             (pinned is null || pinned.Contains(entry.Row.Track.Id)) &&
+            (!hiResOnly || entry.Row.Format?.IsHiRes == true) &&
             terms.All(term => entry.SearchText.Contains(term, StringComparison.Ordinal))).Select(entry => entry.Row);
         return (album is null ? rows : OrderAlbum(rows)).ToArray();
     }
@@ -104,7 +137,7 @@ internal sealed class DriveLibraryFilter
             .ThenBy(row => row.Tags!.TrackNumber == 0 ? 1U : Math.Max(1U, row.Tags.DiscNumber))
             .ThenBy(row => row.Tags!.TrackNumber);
 
-    private static DriveAlbumId? AlbumId(DriveLibraryEntry row) => row.Tags is { Album: { } album } tags
+    public static DriveAlbumId? AlbumId(DriveLibraryEntry row) => row.Tags is { Album: { } album } tags
         ? new DriveAlbumId(row.Track.AccountId, AlbumKey(album), AlbumKey(tags.AlbumArtist ?? tags.Artist ?? "")) : null;
 
     private static string AlbumKey(string value) => Normalize(value, NormalizationForm.FormC).ToUpperInvariant();

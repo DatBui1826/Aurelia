@@ -94,7 +94,7 @@ try {
     }
 
     # WinUI can leave generated resources in TargetDir instead of copying them to PublishDir.
-    $resources = @('App.xbf', 'MainWindow.xbf', 'Aurelia.App.pri')
+    $resources = @('App.xbf', 'MainWindow.xbf', 'EqualizerResponseGraph.xbf', 'Aurelia.App.pri')
     $missing = $resources | Where-Object { !(Test-Path -LiteralPath (Join-Path $app.FullName $_) -PathType Leaf) }
     if ($missing) {
         $targetDir = & $dotnet msbuild $project -nologo -p:Configuration=Release -p:Platform=x64 -getProperty:TargetDir

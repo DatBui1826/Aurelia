@@ -12,7 +12,9 @@ public sealed record ExclusiveFallback(ExclusiveFallbackReason Reason, int? Erro
 public sealed record TrackDetails(string FileName, TimeSpan Duration, TrackFormat Source,
     TrackFormat Decoded, TrackFormat Output, TrackFormat Mix)
 {
+    public TrackFormat WasapiInput { get; init; } = Decoded;
     public bool IsEqualized { get; init; }
+    public float? EqualizerPreampDb { get; init; }
     public string? OutputDeviceName { get; init; }
     public PlaybackMode OutputMode { get; init; }
     public ExclusiveFallback? Fallback { get; init; }
@@ -95,7 +97,9 @@ public sealed class LocalPlayer : IDisposable
                 TrackFormat.FromWaveFormat(session.Player.OutputWaveFormat),
                 TrackFormat.FromWaveFormat(session.Player.DeviceMixFormat))
             {
+                WasapiInput = session.Input,
                 IsEqualized = session.IsEqualized,
+                EqualizerPreampDb = session.EqualizerPreampDb,
                 OutputDeviceName = session.Player.DeviceFriendlyName,
                 OutputMode = session.Mode,
                 Fallback = session.Fallback
@@ -224,7 +228,9 @@ public sealed class LocalPlayer : IDisposable
             {
                 Output = TrackFormat.FromWaveFormat(replacement.Player.OutputWaveFormat),
                 Mix = TrackFormat.FromWaveFormat(replacement.Player.DeviceMixFormat),
+                WasapiInput = replacement.Input,
                 IsEqualized = replacement.IsEqualized,
+                EqualizerPreampDb = replacement.EqualizerPreampDb,
                 OutputDeviceName = replacement.Player.DeviceFriendlyName,
                 OutputMode = replacement.Mode,
                 Fallback = replacement.Fallback
@@ -408,7 +414,9 @@ public sealed class LocalPlayer : IDisposable
         public volatile bool Ended;
         public Exception? Error { get; private set; }
         public TimeSpan LastPosition { get; set; }
+        public TrackFormat Input { get; }
         public bool IsEqualized { get; }
+        public float? EqualizerPreampDb { get; }
         public bool PreferExclusive { get; }
         public PlaybackMode Mode { get; }
         public ExclusiveFallback? Fallback { get; }
@@ -417,7 +425,9 @@ public sealed class LocalPlayer : IDisposable
         {
             PreferExclusive = preferExclusive;
             IWaveProvider input = equalizer?.CreateOutput(reader) ?? reader;
+            Input = TrackFormat.FromWaveFormat(input.WaveFormat);
             IsEqualized = !ReferenceEquals(input, reader);
+            EqualizerPreampDb = IsEqualized ? equalizer?.PreampDb : null;
             WasapiPlayer? exclusive = null;
             if (preferExclusive)
             {

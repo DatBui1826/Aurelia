@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Aurelia.Tests;
 
+[Collection("Default audio device")]
 public sealed class LocalPlaybackTests
 {
     internal const string FixtureVariable = "AURELIA_SMOKE_FLAC";
@@ -120,6 +121,9 @@ public sealed class LocalPlaybackTests
         Assert.True(equalizedTrack.IsEqualized);
         Assert.Equal(track.Source, equalizedTrack.Source);
         Assert.Equal(track.Decoded, equalizedTrack.Decoded);
+        Assert.Equal("IeeeFloat", equalizedTrack.WasapiInput.Encoding);
+        Assert.Equal(32, equalizedTrack.WasapiInput.BitsPerSample);
+        Assert.Equal(-6f, equalizedTrack.EqualizerPreampDb);
         Assert.Equal(96000, equalizedTrack.Output.SampleRate);
         Assert.Equal(32, equalizedTrack.Output.BitsPerSample);
         Assert.InRange((Read().Position - beforeEq).TotalMilliseconds, -100, 500);
@@ -133,6 +137,8 @@ public sealed class LocalPlaybackTests
         Assert.InRange((Read().Position - middle).TotalMilliseconds, -100, 100);
         player.SetEqualizer(null, earlier);
         Assert.False(player.Track!.IsEqualized);
+        Assert.Equal(track.Decoded, player.Track.WasapiInput);
+        Assert.Null(player.Track.EqualizerPreampDb);
         Assert.Equal(track.Output, player.Track.Output);
         Assert.False(Read().IsPlaying);
         Assert.InRange((Read().Position - earlier).TotalMilliseconds, -100, 100);

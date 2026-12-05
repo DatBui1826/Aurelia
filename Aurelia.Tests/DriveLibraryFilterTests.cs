@@ -12,6 +12,30 @@ public sealed class DriveLibraryFilterTests
     private static readonly DriveTrack OtherAccount = Track("account-b", "night", "01 - Đêm Thành Phố.flac");
 
     [Fact]
+    public void LibraryCardsUseFilteredRowsAndDoNotMergeAlbumsAcrossAccounts()
+    {
+        var tags = new AudioFileTags("Đêm", "Ánh", "Hà Nội");
+        DriveLibraryEntry[] rows =
+        [
+            new(Night, tags, new(24, 96000, TimeSpan.FromSeconds(123))),
+            new(OtherAccount, tags with { Artist = "A\u0301NH" }, new(24, 96000, null)),
+            new(Morning, tags, new(24, 48000, null)),
+            new(Track("account-a", "unknown", "unknown.flac"))
+        ];
+        var library = new DriveLibraryFilter(rows);
+
+        var highResolution = library.Apply("ha noi", hiResOnly: true);
+        Assert.Equal(new[] { Night.Id, OtherAccount.Id }, highResolution.Select(row => row.Track.Id));
+        Assert.Equal("2:03", highResolution[0].Length);
+        var albums = library.GroupAlbums(highResolution);
+        Assert.Equal(2, albums.Count);
+        Assert.NotEqual(albums[0].Label, albums[1].Label);
+        Assert.Equal(2, Assert.Single(DriveLibraryFilter.GroupArtists(highResolution)).Rows.Count);
+        Assert.Contains(library.GroupAlbums(rows), card => card.Album is null && card.Rows[0].Format is null);
+        Assert.Empty(library.Apply("ha noi", new HashSet<DriveTrackId> { Morning.Id }, hiResOnly: true));
+    }
+
+    [Fact]
     public void FolderSearchMatchesNamesWithoutAccentsAndDistinguishesDuplicateNamesById()
     {
         var first = new DriveFolder("account-a", "1First-Id", "Đêm Thành Phố");

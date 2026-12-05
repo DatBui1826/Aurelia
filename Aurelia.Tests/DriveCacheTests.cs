@@ -19,6 +19,24 @@ public sealed class DriveCacheTests : IDisposable
     private string LibraryPath => Path.Combine(_directory.FullName, "library.db");
 
     [Fact]
+    public async Task ReadingCoverMetadataKeepsTheCacheEvictionOrderAndAllowsCleanup()
+    {
+        var track = Track("cover");
+        var cache = new DriveCache(CachePath);
+        string path;
+        using (var saved = await cache.GetAsync(track, RespondAsync, _progress, CancellationToken.None))
+        {
+            path = saved.Path;
+        }
+        File.SetLastWriteTimeUtc(path, new DateTime(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var savedAt = File.GetLastWriteTimeUtc(path);
+        using var read = Assert.IsType<FileStream>(cache.TryOpenMetadata(track));
+        Assert.Equal(_audio[0], read.ReadByte());
+        Assert.Equal(savedAt, File.GetLastWriteTimeUtc(path));
+        Assert.Equal(0, cache.Clear().Bytes);
+    }
+
+    [Fact]
     public async Task RemovingAnAlbumPinReleasesAllItsCopiesForCleanupWithoutTouchingOtherPinsOrOpenAudio()
     {
         var first = Track("first");

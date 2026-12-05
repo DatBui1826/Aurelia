@@ -1,5 +1,7 @@
 using NAudio.Dsp;
 using NAudio.Wave;
+using System.Numerics;
+using Complex = NAudio.Dsp.Complex;
 
 namespace Aurelia.Audio;
 
@@ -48,8 +50,7 @@ public sealed class ParametricEqualizer
             return source;
         }
 
-        int nyquist = source.WaveFormat.SampleRate / 2;
-        var activeBands = Bands.Where(band => band.GainDb != 0 && band.FrequencyHz < nyquist).ToArray();
+        var activeBands = ActiveBands(source.WaveFormat.SampleRate).ToArray();
         if (PreampDb == 0 && activeBands.Length == 0)
         {
             return source;
@@ -67,6 +68,45 @@ public sealed class ParametricEqualizer
 
         return new FilteredSamples(samples, PreampDb, activeBands).ToWaveProvider();
     }
+
+    public EqFrequencyResponse MeasureResponse(int sampleRate)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        var filters = ActiveBands(sampleRate).Select(band => CreateFilter(sampleRate, band)).ToArray();
+        if (filters.Length == 0)
+        {
+            return new EqFrequencyResponse(sampleRate, [0, 0], PreampDb);
+        }
+
+        // About one second of impulse response resolves narrow filters at the low end.
+        int order = BitOperations.Log2((uint)Math.Clamp(sampleRate - 1, 4095, 524287)) + 1;
+        var impulse = new float[1 << order];
+        impulse[0] = 1;
+        foreach (BiQuadFilter filter in filters)
+        {
+            filter.Transform(impulse, impulse);
+        }
+
+        var spectrum = new Complex[impulse.Length];
+        for (int index = 0; index < impulse.Length; index++)
+        {
+            spectrum[index].X = impulse[index];
+        }
+
+        FastFourierTransform.FFT(true, order, spectrum);
+        var gains = new double[spectrum.Length / 2 + 1];
+        for (int index = 0; index < gains.Length; index++)
+        {
+            double real = spectrum[index].X * (double)spectrum.Length;
+            double imaginary = spectrum[index].Y * (double)spectrum.Length;
+            gains[index] = 10 * Math.Log10(Math.Max(1e-16, real * real + imaginary * imaginary));
+        }
+
+        return new EqFrequencyResponse(sampleRate, gains, PreampDb);
+    }
+
+    private IEnumerable<EqBand> ActiveBands(int sampleRate) =>
+        Bands.Where(band => band.GainDb != 0 && band.FrequencyHz < sampleRate / 2);
 
     internal static void ValidateBand(EqBand band)
     {

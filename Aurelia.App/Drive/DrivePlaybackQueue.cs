@@ -11,6 +11,10 @@ internal sealed class DrivePlaybackQueue(IEnumerable<DriveTrack> library, DriveT
         .SkipWhile(track => track.FileId != selected.FileId)
         .Skip(1));
 
+    public int RemainingCount => _remaining.Count;
+
+    public DriveTrack[] GetUpcoming() => _remaining.ToArray();
+
     public DriveTrack? TakeNext(PlaybackSnapshot snapshot) =>
         snapshot.ReachedEnd && _remaining.TryDequeue(out var next) ? next : null;
 }

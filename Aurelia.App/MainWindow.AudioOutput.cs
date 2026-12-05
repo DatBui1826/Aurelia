@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Aurelia.Audio;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using NAudio.CoreAudioApi;
 
@@ -12,6 +13,8 @@ public sealed partial class MainWindow
     private MMDeviceEnumerator? _outputDevices;
     private DefaultDeviceChangedEventArgs? _pendingOutputChange;
     private Task _outputSuspension = Task.CompletedTask;
+    private bool _syncingOutputMode;
+    private (TrackDetails? Track, bool HasSession, bool Suspended)? _displayedSignal;
 
     private void StartWatchingAudioOutput()
     {
@@ -66,14 +69,93 @@ public sealed partial class MainWindow
         return _outputSuspension;
     }
 
-    private void PreferExclusiveClicked(object sender, RoutedEventArgs args)
+    private void OpenSignalPathClicked(object sender, RoutedEventArgs args)
     {
-        _player.SetPreferExclusive(ExclusiveCheck.IsChecked == true);
-        UpdateExclusiveStatus();
+        bool keyboard = sender is Button { FocusState: FocusState.Keyboard };
+        if (sender is Button link && NowPlayingSection.Visibility != Visibility.Visible)
+        {
+            _nowEntryButton = link;
+        }
+        ShowSection(NowPlayingSection, nowTab: NowSignalTab);
+        if (keyboard)
+        {
+            NowSignalTab.Focus(FocusState.Keyboard);
+        }
     }
 
-    private void UpdateExclusiveStatus() => ExclusiveStatus.Visibility =
-        _player.IsOutputModeChangePending ? Visibility.Visible : Visibility.Collapsed;
+    private void PreferExclusiveClicked(object sender, RoutedEventArgs args) =>
+        SetOutputPreference(ExclusiveCheck.IsChecked == true);
+
+    private void SignalOutputModeChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_syncingOutputMode && sender is ComboBox { IsEnabled: true, SelectedIndex: >= 0 } options)
+        {
+            SetOutputPreference(options.SelectedIndex == 1);
+        }
+    }
+
+    private void SetOutputPreference(bool preferExclusive)
+    {
+        _player.SetPreferExclusive(preferExclusive);
+        UpdateOutputModeControls(!_closing && !_busy && _driveCancellation is null);
+    }
+
+    private void UpdateOutputModeControls(bool ready)
+    {
+        _syncingOutputMode = true;
+        try
+        {
+            AudioOutputButton.IsEnabled = ready;
+            SignalProbeButton.IsEnabled = ready;
+            ExclusiveCheck.IsEnabled = ready;
+            SignalModeSelector.IsEnabled = ready;
+            ExclusiveCheck.IsChecked = _player.PreferExclusive;
+            SignalModeSelector.SelectedIndex = _player.PreferExclusive ? 1 : 0;
+        }
+        finally
+        {
+            _syncingOutputMode = false;
+        }
+        bool pending = _player.IsOutputModeChangePending;
+        if (pending)
+        {
+            string message = _player.PreferExclusive
+                ? "Aurelia sẽ thử Exclusive khi phát tiếp sau khi tạm dừng hoặc mở bài khác. Nếu thiết bị từ chối, Aurelia dùng Shared."
+                : "Aurelia sẽ dùng tùy chọn Shared khi phát tiếp sau khi tạm dừng hoặc mở bài khác.";
+            SignalPendingMode.Message = message;
+            ExclusiveStatus.Text = message;
+        }
+        SignalPendingMode.IsOpen = pending;
+        ExclusiveStatus.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateSignalPath(TrackDetails? track)
+    {
+        var state = (track, _player.HasPlaybackSession, _player.IsOutputSuspended);
+        if (_displayedSignal == state)
+        {
+            return;
+        }
+        _displayedSignal = state;
+
+        var path = AudioSignalPath.Describe(state.track, state.HasPlaybackSession, state.IsOutputSuspended);
+        SignalSummary.Title = path.Title;
+        SignalSummary.Message = path.Detail;
+        SignalSummary.Severity = path.Status switch
+        {
+            AudioSignalStatus.Resampled or AudioSignalStatus.Suspended => InfoBarSeverity.Warning,
+            AudioSignalStatus.MatchingPcm => InfoBarSeverity.Success,
+            _ => InfoBarSeverity.Informational
+        };
+        SignalHiRes.Visibility = path.HiRes ? Visibility.Visible : Visibility.Collapsed;
+        SignalFallback.Message = path.Fallback ?? "";
+        SignalFallback.IsOpen = path.Fallback is not null;
+        SignalSteps.ItemsSource = path.Steps;
+        PlayerOutputMode.Text = path.OutputLabel;
+        ToolTipService.SetToolTip(PlayerSignalButton, $"Đường tín hiệu · {path.Title}");
+        AutomationProperties.SetName(PlayerSignalButton, $"Xem đường tín hiệu âm thanh · {path.Title}");
+        FormatDetails.Text = string.Join('\n', path.Steps.Select(step => $"{step.Title} · {step.Detail}"));
+    }
 
     private async void AudioOutputClicked(object sender, RoutedEventArgs args)
     {
@@ -92,6 +174,7 @@ public sealed partial class MainWindow
         {
             Title = "Đầu ra âm thanh",
             XamlRoot = root,
+            RequestedTheme = Shell.RequestedTheme,
             Content = new ScrollViewer { Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             CloseButtonText = "Đóng",
             DefaultButton = ContentDialogButton.Close
@@ -104,10 +187,10 @@ public sealed partial class MainWindow
             try
             {
                 AudioOutputReport report = await Task.Run(AudioOutputDiagnostics.ReadDefault);
-                var formats = report.ExclusiveFormats.Select(row => SignalFormat(row.Input) + " → " +
-                    (row.Output is { } output ? SignalFormat(output) : "Không có định dạng tương thích"));
+                var formats = report.ExclusiveFormats.Select(row => AudioSignalPath.Format(row.Input) + " → " +
+                    (row.Output is { } output ? AudioSignalPath.Format(output) : "Không có định dạng tương thích"));
                 result = $"Thiết bị mặc định · {report.DeviceName ?? "Không rõ tên"}\n" +
-                    $"Bộ trộn Shared · {SignalFormat(report.SharedMix)}\n\n" +
+                    $"Bộ trộn Shared · {AudioSignalPath.Format(report.SharedMix)}\n\n" +
                     $"Định dạng Exclusive do Windows báo\n{string.Join('\n', formats)}";
             }
             catch (Exception exception) when (exception is COMException or InvalidOperationException or NotSupportedException)
@@ -123,21 +206,4 @@ public sealed partial class MainWindow
 
         await dialog.ShowAsync();
     }
-
-    private static string SignalFormat(TrackFormat format)
-    {
-        string type = format.Encoding switch
-        {
-            "Pcm" => "PCM",
-            "IeeeFloat" => "Float",
-            _ => format.Encoding
-        };
-        return $"{type} {Describe(format)}";
-    }
-
-    private static string DescribeExclusiveFallback(ExclusiveFallback fallback) => fallback.Reason switch
-    {
-        ExclusiveFallbackReason.UnsupportedFormat => "Dùng Shared vì không có định dạng Exclusive tương thích.",
-        _ => $"Dùng Shared vì Windows từ chối mở Exclusive (0x{fallback.ErrorCode:X8})."
-    };
 }

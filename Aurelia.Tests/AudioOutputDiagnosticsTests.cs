@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 
 namespace Aurelia.Tests;
 
+[Collection("Default audio device")]
 public sealed class AudioOutputDiagnosticsTests(ITestOutputHelper log)
 {
     [Fact]

@@ -18,9 +18,14 @@ public sealed class DrivePlaybackQueueTests
         var last = Track("account-a", "last");
         var queue = new DrivePlaybackQueue([first, selected, otherAccount, next, last], selected with { Revision = "updated" });
 
+        var upcoming = queue.GetUpcoming();
+        Assert.Equal(new[] { next, last }, upcoming);
         Assert.Equal(next, queue.TakeNext(Completed));
+        Assert.Equal(last, Assert.Single(queue.GetUpcoming()));
+        Assert.Equal(2, upcoming.Length);
         Assert.Equal(last, queue.TakeNext(Completed));
         Assert.Null(queue.TakeNext(Completed));
+        Assert.Equal(0, queue.RemainingCount);
     }
 
     [Fact]

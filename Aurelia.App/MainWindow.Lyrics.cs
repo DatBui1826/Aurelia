@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using Aurelia.Audio;
@@ -20,6 +21,23 @@ public sealed partial class MainWindow
     private CancellationTokenSource? _lyricsLookupCancellation;
     private int _lyricsOffset;
     private int _activeLyricsLine = -1;
+    private LyricsDisplayLine[] _lyricsRows = [];
+
+    private sealed class LyricsDisplayLine(LrcLine line) : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public LrcLine Line { get; } = line;
+        public string Text => Line.Text;
+        public Visibility Current { get; private set; } = Visibility.Collapsed;
+        public Visibility Other => Current == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+        public void SetCurrent(bool current)
+        {
+            Current = current ? Visibility.Visible : Visibility.Collapsed;
+            PropertyChanged?.Invoke(this, new(nameof(Current)));
+            PropertyChanged?.Invoke(this, new(nameof(Other)));
+        }
+    }
 
     private sealed record LyricsTrack(string Key, string AudioPath, string Name, string? Sidecar,
         string? DriveRevision = null, LyricsPrefetch? Prefetch = null, bool Offline = false)
@@ -56,7 +74,8 @@ public sealed partial class MainWindow
         _visibleLyricsTrack?.Prefetch?.Dispose();
         _visibleLyricsTrack = track;
         _lyricsLoading = track is not null;
-        LyricsPanel.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
+        LyricsEmpty.Visibility = track is null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateNowLyricsOptions();
         SetLyrics(null, 0, track is null ? "" : "Đang tìm lời bài hát…");
         if (track is not null && _player.Track is { } playingTrack)
         {
@@ -103,7 +122,7 @@ public sealed partial class MainWindow
             _lyricsLoading = false;
             if (lyrics is not null)
             {
-                SetLyrics(lyrics, offset, "");
+                SetLyrics(lyrics, offset, "Lời đồng bộ · File .lrc");
                 return;
             }
 
@@ -154,7 +173,7 @@ public sealed partial class MainWindow
             {
                 if (stored.Manual is { } manual)
                 {
-                    SetLyrics(manual, stored.Offset, "");
+                    SetLyrics(manual, stored.Offset, "Lời đồng bộ · File .lrc");
                 }
                 else
                 {
@@ -226,7 +245,7 @@ public sealed partial class MainWindow
             {
                 _lyricsLookupCancellation?.Cancel();
                 track.Prefetch?.Dispose();
-                SetLyrics(lyrics, _lyricsOffset, "");
+                SetLyrics(lyrics, _lyricsOffset, "Lời đồng bộ · File .lrc");
             }
         }
         catch (Exception exception)
@@ -248,12 +267,12 @@ public sealed partial class MainWindow
 
     private async void LyricsLineClicked(object sender, ItemClickEventArgs args)
     {
-        if (!CanEditLyrics || _lyrics is not { } lyrics || args.ClickedItem is not LrcLine line)
+        if (!CanEditLyrics || _lyrics is not { } lyrics || args.ClickedItem is not LyricsDisplayLine row)
         {
             return;
         }
 
-        TimeSpan position = lyrics.GetSeekPosition(line, _lyricsOffset);
+        TimeSpan position = lyrics.GetSeekPosition(row.Line, _lyricsOffset);
         await RunCommandAsync(() => Task.Run(() => _player.Seek(position)));
     }
 
@@ -303,7 +322,8 @@ public sealed partial class MainWindow
         _lyrics = lyrics;
         _lyricsOffset = offset;
         _activeLyricsLine = -1;
-        LyricsLines.ItemsSource = lyrics?.Lines;
+        _lyricsRows = lyrics?.Lines.Select(line => new LyricsDisplayLine(line)).ToArray() ?? [];
+        LyricsLines.ItemsSource = _lyricsRows;
         LyricsLines.SelectedIndex = -1;
         LyricsLines.Visibility = lyrics is null ? Visibility.Collapsed : Visibility.Visible;
         LyricsTiming.Visibility = LyricsLines.Visibility;
@@ -314,6 +334,7 @@ public sealed partial class MainWindow
         UpdateLyricsOffsetLabel();
         UpdateLyricsControls();
         UpdatePosition();
+        QueueLyricsFollow();
     }
 
     private void SetOnlineLyrics(OnlineLyrics online, int offset)
@@ -343,31 +364,51 @@ public sealed partial class MainWindow
         if (active != _activeLyricsLine || LyricsLines.SelectedIndex != active)
         {
             bool changed = active != _activeLyricsLine;
+            if (changed && _activeLyricsLine >= 0)
+            {
+                _lyricsRows[_activeLyricsLine].SetCurrent(false);
+            }
             _activeLyricsLine = active;
             LyricsLines.SelectedIndex = active;
             if (changed)
             {
+                if (active >= 0)
+                {
+                    _lyricsRows[active].SetCurrent(true);
+                }
                 ScrollToActiveLyricsLine();
             }
         }
     }
 
-    private void LyricsAutoScrollChecked(object sender, RoutedEventArgs args) => ScrollToActiveLyricsLine();
+    private void LyricsAutoScrollClicked(object sender, RoutedEventArgs args) => ScrollToActiveLyricsLine();
 
-    private void ScrollToActiveLyricsLine()
+    private void ScrollToActiveLyricsLine(bool animate = true)
     {
-        if (_lyrics is { } lyrics && _activeLyricsLine >= 0 && LyricsAutoScroll.IsChecked == true)
+        if (_activeLyricsLine < 0 || !LyricsAutoScroll.IsChecked ||
+            NowPlayingSection.Visibility != Visibility.Visible || NowTabs.SelectedItem != NowLyricsTab)
         {
-            LyricsLines.ScrollIntoView(lyrics.Lines[_activeLyricsLine]);
+            return;
+        }
+        if (LyricsLines.ContainerFromIndex(_activeLyricsLine) is not FrameworkElement)
+        {
+            // Realize a row after a long seek before asking for its centered position.
+            LyricsLines.UpdateLayout();
+            LyricsLines.ScrollIntoView(_lyricsRows[_activeLyricsLine]);
+            LyricsLines.UpdateLayout();
+        }
+        if (LyricsLines.ContainerFromIndex(_activeLyricsLine) is FrameworkElement line)
+        {
+            line.StartBringIntoView(new BringIntoViewOptions
+            {
+                VerticalAlignmentRatio = 0.42,
+                AnimationDesired = animate && _nowUiSettings.AnimationsEnabled
+            });
         }
     }
 
-    private void UpdateLyricsOffsetLabel() => LyricsOffsetLabel.Text = _lyricsOffset switch
-    {
-        > 0 => $"Hiện lời sớm hơn {_lyricsOffset} ms",
-        < 0 => $"Hiện lời trễ hơn {-_lyricsOffset} ms",
-        _ => "Dùng thời gian trong file lời"
-    };
+    private void UpdateLyricsOffsetLabel() => LyricsTiming.Text =
+        $"Độ lệch · {_lyricsOffset:+0;-0;0} ms";
 
     private void ShowLyricsStatus(string message)
     {
