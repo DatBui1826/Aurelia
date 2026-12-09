@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
         ConfigureGlassBackdrop();
         ConfigureTitleBar();
         InitializeSmtc();
+        InitializeTray();
         LoadSessionPreferences();
         RefreshAudioDeviceList();
         UpdateActiveNavSection(LibrarySection);
@@ -594,6 +595,11 @@ public sealed partial class MainWindow : Window
         _updatingTimeline = false;
         LyricsEmpty.Text = _playingExploreSample is null ? "Mở một bài để xem lời bài hát." : "Bản nghe thử này không có lời.";
         RefreshLyricsTrack(track is null ? null : _openedLyricsTrack);
+        if (_openedLyricsTrack is { } activeLocal && LocalFolderFiles.ItemsSource is LocalFolderTrack[] visibleTracks)
+        {
+            var match = visibleTracks.FirstOrDefault(t => string.Equals(t.Path, activeLocal.AudioPath, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) LocalFolderFiles.SelectedItem = match;
+        }
         UpdateFavoriteButton();
         UpdateNowPlayingTrack(track);
         UpdateSmtcState(PlaybackIcon.Symbol == Symbol.Pause, track is not null);
@@ -706,6 +712,8 @@ public sealed partial class MainWindow : Window
     {
         SaveSessionState();
         DisposeSmtc();
+        DisposeTray();
+        DisposeFolderWatchers();
         _closing = true;
         _driveCancellation?.Cancel();
         _genreIndexCancellation?.Cancel();

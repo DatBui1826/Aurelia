@@ -20,32 +20,57 @@ internal sealed record LocalFolderTrack(string Path, string RelativePath,
 
 internal static class LocalMusicFolder
 {
-    public static string? LoadChoice(string settingFile)
+    public static string? LoadChoice(string settingFile) => LoadFolders(settingFile).FirstOrDefault();
+
+    public static string[] LoadFolders(string settingFile)
     {
         try
         {
-            string path = File.ReadAllText(settingFile);
-            return Path.IsPathFullyQualified(path) ? path : null;
+            return File.ReadAllLines(settingFile)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0 && Path.IsPathFullyQualified(line))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return null;
+            return [];
         }
     }
 
-    public static void RememberChoice(string settingFile, string folder)
+    public static void RememberChoice(string settingFile, string folder) =>
+        SaveFolders(settingFile, [Path.GetFullPath(folder)]);
+
+    public static void SaveFolders(string settingFile, IEnumerable<string> folders)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(settingFile)!);
+        var clean = folders.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         string partial = settingFile + $".{Guid.NewGuid():N}.part";
         try
         {
-            File.WriteAllText(partial, Path.GetFullPath(folder));
+            File.WriteAllText(partial, string.Join(Environment.NewLine, clean));
             File.Move(partial, settingFile, overwrite: true);
         }
         finally
         {
             if (File.Exists(partial)) File.Delete(partial);
         }
+    }
+
+    public static LocalFolderTrack[] ReadMultiple(IEnumerable<string> folders, CancellationToken cancellationToken = default)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var all = new List<LocalFolderTrack>();
+        foreach (string folder in folders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Directory.Exists(folder)) continue;
+            foreach (var track in Read(folder, cancellationToken))
+            {
+                if (seen.Add(track.Path)) all.Add(track);
+            }
+        }
+        return Sort(all);
     }
 
     public static LocalFolderTrack[] Read(string path, CancellationToken cancellationToken = default)

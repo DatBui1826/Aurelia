@@ -47,6 +47,7 @@
                             <TextBlock Text="{Binding Text, ElementName=LocalFolderPath}" TextTrimming="CharacterEllipsis"
                                 Visibility="{Binding Visibility, ElementName=LocalFolderPath}" />
                             <Button Content="Chọn thư mục…" Click="ChooseFolderFromSourcesClicked" IsEnabled="{Binding IsEnabled, ElementName=ChooseLocalFolderButton}" />
+                            <Button Content="+ Thêm thư mục nhạc…" Click="AddLocalFolderClicked" IsEnabled="{Binding IsEnabled, ElementName=ChooseLocalFolderButton}" />
                             <Button x:Name="OpenButton" Content="Mở file" AutomationProperties.Name="Mở file trên máy" Click="OpenClicked" />
                             <TextBlock Text="Bộ nhớ đệm" FontWeight="SemiBold" Margin="0,4,0,0" />
                             <Button Content="Quản lý bộ nhớ đệm" Click="CacheFromSourcesClicked" IsEnabled="{Binding IsEnabled, ElementName=ManageDriveCacheButton}" />
@@ -60,6 +61,8 @@
                         <RadioMenuFlyoutItem Text="Theo hệ thống" IsChecked="True" GroupName="Theme" Click="ThemeClicked" />
                         <RadioMenuFlyoutItem Text="Sáng" GroupName="Theme" Tag="Light" Click="ThemeClicked" />
                         <RadioMenuFlyoutItem Text="Tối" GroupName="Theme" Tag="Dark" Click="ThemeClicked" />
+                        <MenuFlyoutSeparator />
+                        <ToggleMenuFlyoutItem x:Name="MinimizeToTrayItem" Text="Thu xuống khay hệ thống khi đóng" Click="MinimizeToTrayToggled" />
                     </MenuFlyout>
                 </DropDownButton.Flyout>
             </DropDownButton>
@@ -330,7 +333,11 @@
                                         <FontIcon Glyph="&#xE712;" FontSize="14" Foreground="{ThemeResource AureliaMutedBrush}" />
                                         <Button.Flyout>
                                             <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                <MenuFlyoutItem Text="Phát tiếp theo" Tag="{Binding}" Click="PlayNextLocalTrackClicked" />
+                                                <MenuFlyoutItem Text="Thêm vào hàng đợi" Tag="{Binding}" Click="AddToQueueLocalTrackClicked" />
                                                 <MenuFlyoutItem Text="Thêm vào playlist…" Tag="{Binding}" Click="AddLocalTrackToPlaylistClicked" />
+                                                <MenuFlyoutSeparator />
+                                                <MenuFlyoutItem Text="Sửa thông tin &amp; ảnh bìa…" Tag="{Binding}" Click="EditLocalTrackTagsClicked" />
                                                 <MenuFlyoutItem Text="Mở thư mục chứa file" Tag="{Binding}" Click="OpenTrackFolderClicked" />
                                             </MenuFlyout>
                                         </Button.Flyout>
@@ -839,7 +846,20 @@
                                     AutomationProperties.Name="Các bài tiếp theo">
                                     <ListView.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Padding="0,2">
+                                                <Button Style="{StaticResource SubtleButtonStyle}" HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Left" Padding="6,4" Tag="{Binding}" Click="QueueItemClicked">
+                                                    <StackPanel Spacing="1">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{ThemeResource AureliaMutedBrush}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Width="30" Height="30" Padding="0"
+                                                    Tag="{Binding}" Click="RemoveQueueItemClicked" ToolTipService.ToolTip="Bỏ khỏi hàng đợi">
+                                                    <SymbolIcon Symbol="Cancel" />
+                                                </Button>
+                                            </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
                                 </ListView>

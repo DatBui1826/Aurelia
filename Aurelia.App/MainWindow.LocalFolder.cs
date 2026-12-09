@@ -10,9 +10,12 @@ public sealed partial class MainWindow
 {
     private CancellationTokenSource? _localFolderScan;
     private LocalFolderTrack[] _localFolderTracks = [];
+    private string[] _localFolders = [];
     private string? _localFolderPath;
     private string _localFolderName = "";
     private LocalFolderQueue? _localQueue;
+    private readonly List<FileSystemWatcher> _folderWatchers = [];
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _folderWatchTimer;
     private static string LocalFolderChoiceFile => Path.Combine(DataDirectory, "music-folder.txt");
 
     private sealed class LocalFolderQueue(string name, LocalFolderTrack[] tracks, int index) : PlaybackQueue<LocalFolderTrack>(tracks, index)
@@ -20,7 +23,13 @@ public sealed partial class MainWindow
         public string Name { get; } = name;
     }
 
-    private async void ChooseLocalFolderClicked(object sender, RoutedEventArgs args) => await LoadLocalFolderAsync(choose: true);
+    private async void ChooseLocalFolderClicked(object sender, RoutedEventArgs args) => await LoadLocalFolderAsync(choose: true, append: false);
+    private async void AddLocalFolderClicked(object sender, RoutedEventArgs args)
+    {
+        SourcesFlyout.Hide();
+        ShowSection(LibrarySection);
+        await LoadLocalFolderAsync(choose: true, append: true);
+    }
 
     private async void RestoreLocalFolder(object sender, RoutedEventArgs args)
     {
@@ -29,7 +38,7 @@ public sealed partial class MainWindow
         await RestoreLastPlaybackSessionAsync();
     }
 
-    private async Task<string?> LoadLocalFolderAsync(bool choose)
+    private async Task<string?> LoadLocalFolderAsync(bool choose, bool append = false)
     {
         if (_closing || _localFolderScan is not null) return null;
         using var scan = new CancellationTokenSource();
@@ -37,26 +46,35 @@ public sealed partial class MainWindow
         UpdateDriveControls();
         try
         {
-            string? path = choose ? (await new FolderPicker(AppWindow.Id).PickSingleFolderAsync())?.Path :
-                await Task.Run(() => LocalMusicFolder.LoadChoice(LocalFolderChoiceFile), scan.Token);
-            if (path is null || _closing) return null;
-
-            if (!choose)
+            string[] folders;
+            if (choose)
             {
-                ShowLocalFolderPath(path);
+                string? picked = (await new FolderPicker(AppWindow.Id).PickSingleFolderAsync())?.Path;
+                if (picked is null || _closing) return null;
+                folders = append
+                    ? _localFolders.Append(picked).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                    : [picked];
+            }
+            else
+            {
+                folders = await Task.Run(() => LocalMusicFolder.LoadFolders(LocalFolderChoiceFile), scan.Token);
+                if (folders.Length == 0 || _closing) return null;
+                ShowLocalFolderPath(folders[0]);
             }
 
             LocalFolderStatus.Text = "Đang đọc thư mục…";
             var tracks = await Task.Run(() =>
             {
-                var items = LocalMusicFolder.Read(path, scan.Token);
+                var items = LocalMusicFolder.ReadMultiple(folders, scan.Token);
                 scan.Token.ThrowIfCancellationRequested();
-                if (choose) LocalMusicFolder.RememberChoice(LocalFolderChoiceFile, path);
+                if (choose) LocalMusicFolder.SaveFolders(LocalFolderChoiceFile, folders);
                 return EnrichLocalTrackTags(items, scan.Token);
             }, scan.Token);
             if (_closing) return null;
-            SetLocalFolder(path, tracks);
-            return path;
+            _localFolders = folders;
+            StartWatchingLocalFolders(folders);
+            SetLocalFolder(folders[0], tracks);
+            return folders[0];
         }
         catch (OperationCanceledException) when (scan.IsCancellationRequested)
         {
@@ -145,14 +163,84 @@ public sealed partial class MainWindow
         }
     }
 
+    private void StartWatchingLocalFolders(string[] folders)
+    {
+        DisposeFolderWatchers();
+        if (_folderWatchTimer is null)
+        {
+            _folderWatchTimer = DispatcherQueue.CreateTimer();
+            _folderWatchTimer.Interval = TimeSpan.FromMilliseconds(900);
+            _folderWatchTimer.IsRepeating = false;
+            _folderWatchTimer.Tick += async (_, _) =>
+            {
+                if (!_closing && _localFolderScan is null)
+                {
+                    await LoadLocalFolderAsync(choose: false);
+                }
+            };
+        }
+
+        foreach (string folder in folders)
+        {
+            if (!Directory.Exists(folder)) continue;
+            try
+            {
+                var watcher = new FileSystemWatcher(folder)
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName,
+                    EnableRaisingEvents = true
+                };
+                void OnFsEvent(object s, FileSystemEventArgs e)
+                {
+                    if (_closing) return;
+                    string ext = Path.GetExtension(e.FullPath);
+                    if (ext.Length == 0 || Aurelia.Audio.LocalPlayer.IsSupportedExtension(ext))
+                    {
+                        DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (!_closing && _folderWatchTimer is not null)
+                            {
+                                _folderWatchTimer.Stop();
+                                _folderWatchTimer.Start();
+                            }
+                        });
+                    }
+                }
+                watcher.Created += OnFsEvent;
+                watcher.Deleted += OnFsEvent;
+                watcher.Renamed += (s, e) => OnFsEvent(s, e);
+                _folderWatchers.Add(watcher);
+            }
+            catch (Exception error)
+            {
+                Debug.WriteLine(error);
+            }
+        }
+    }
+
+    private void DisposeFolderWatchers()
+    {
+        _folderWatchTimer?.Stop();
+        foreach (var watcher in _folderWatchers)
+        {
+            watcher.EnableRaisingEvents = false;
+            watcher.Dispose();
+        }
+        _folderWatchers.Clear();
+    }
+
     private void SetLocalFolder(string path, LocalFolderTrack[] tracks)
     {
         _localFolderPath = path;
         _localFolderTracks = tracks;
-        _localFolderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        _localFolderName = _localFolders.Length > 1
+            ? $"{_localFolders.Length} thư mục nhạc"
+            : Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         if (_localFolderName.Length == 0) _localFolderName = path;
         ShowLocalFolderPath(path);
-        LocalFolderStatus.Text = tracks.Length == 0 ? "Thư mục này chưa có file nhạc hỗ trợ." : $"{tracks.Length} bài hát · {path}";
+        string folderDesc = _localFolders.Length > 1 ? $"{_localFolders.Length} thư mục" : path;
+        LocalFolderStatus.Text = tracks.Length == 0 ? "Thư mục này chưa có file nhạc hỗ trợ." : $"{tracks.Length} bài hát · {folderDesc}";
         RenderUnifiedLibrary();
         RefreshFavoritesView();
         RefreshPlaylistLibrary();
@@ -196,6 +284,36 @@ public sealed partial class MainWindow
             RememberLocalTrack(track.Path);
             if (!_closing) LocalFolderFiles.SelectedItem = track;
         });
+    }
+
+    private void PlayNextLocalTrackClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is not MenuFlyoutItem { Tag: LocalFolderTrack track }) return;
+        if (_localQueue is null)
+        {
+            _localQueue = new LocalFolderQueue(_localFolderName, [track], 0);
+        }
+        else
+        {
+            _localQueue.InsertNext(track);
+        }
+        RefreshPlayerQueue();
+        ShowDriveStatus(InfoBarSeverity.Informational, $"Sẽ phát tiếp theo: {track.DisplayTitle}");
+    }
+
+    private void AddToQueueLocalTrackClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is not MenuFlyoutItem { Tag: LocalFolderTrack track }) return;
+        if (_localQueue is null)
+        {
+            _localQueue = new LocalFolderQueue(_localFolderName, [track], 0);
+        }
+        else
+        {
+            _localQueue.Append(track);
+        }
+        RefreshPlayerQueue();
+        ShowDriveStatus(InfoBarSeverity.Informational, $"Đã thêm vào cuối hàng đợi: {track.DisplayTitle}");
     }
 
     private void OpenTrackFolderClicked(object sender, RoutedEventArgs args)

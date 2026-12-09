@@ -198,6 +198,8 @@ public sealed partial class MainWindow
         }
     }
 
+    private sealed record QueueRowItem(int Offset, string Name, string Subtitle, LocalFolderTrack? LocalTrack);
+
     private void UpdateNowQueue()
     {
         if (NowPlayingSection.Visibility != Visibility.Visible || NowTabs.SelectedItem != NowQueueTab)
@@ -214,15 +216,35 @@ public sealed partial class MainWindow
         }
         _nowShownQueue = shown;
         _nowShownQueueCount = count;
-        NowQueueItems.ItemsSource = local is not null ? local.GetUpcoming() : drive?.GetUpcoming();
+        NowQueueItems.ItemsSource = local is not null
+            ? local.GetUpcoming().Select((t, i) => new QueueRowItem(i, t.DisplayTitle, t.DisplayCredits, t)).ToArray()
+            : drive?.GetUpcoming().Select((t, i) => new QueueRowItem(i, t.Name, "Google Drive", null)).ToArray();
         string? name = local?.Name ?? drive?.PlaylistName;
         NowQueuePlaylistName.Text = name ?? "";
         NowQueuePlaylistName.Visibility = name is null ? Visibility.Collapsed : Visibility.Visible;
-        NowQueueEmpty.Text = local is not null ? "Không còn bài tiếp theo trong thư mục." :
+        NowQueueEmpty.Text = local is not null ? "Không còn bài tiếp theo trong hàng đợi." :
             name is not null ? "Không còn bài tiếp theo trong playlist." :
-            "Chưa có bài tiếp theo. Chọn một bài trong thư mục trên máy hoặc bật Phát liên tiếp trong thư viện Drive.";
+            "Chưa có bài tiếp theo. Chọn một bài trong thư viện để tạo hàng đợi.";
         NowQueueItems.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NowQueueEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void QueueItemClicked(object sender, RoutedEventArgs args)
+    {
+        if (_busy || _closing || sender is not Button { Tag: QueueRowItem item } || _localQueue is null) return;
+        var target = _localQueue.JumpToUpcoming(item.Offset);
+        if (target is null) return;
+        _nowShownQueue = null;
+        await PlayLocalFolderTrackAsync(_localQueue);
+    }
+
+    private void RemoveQueueItemClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: QueueRowItem item }) return;
+        if (_localQueue is not null && _localQueue.RemoveUpcomingAt(item.Offset))
+        {
+            RefreshPlayerQueue();
+        }
     }
 
     private void UpdateNowDriveStatus()
