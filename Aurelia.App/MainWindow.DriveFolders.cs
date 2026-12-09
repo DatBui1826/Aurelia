@@ -13,7 +13,9 @@ public sealed partial class MainWindow
 {
     private enum FolderAction { Cancel, Refresh, RetryUnavailable, Forget, ViewTracks }
 
-    private async void RefreshDriveFoldersClicked(SplitButton sender, SplitButtonClickEventArgs args)
+    private async void RefreshDriveFoldersClicked(SplitButton sender, SplitButtonClickEventArgs args) => await RefreshTrackedFoldersAsync();
+
+    private async Task RefreshTrackedFoldersAsync()
     {
         await RunDriveAsync("Đang chuẩn bị cập nhật thư mục Google Drive…", async (status, cancellationToken) =>
         {

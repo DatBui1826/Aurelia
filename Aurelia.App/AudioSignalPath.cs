@@ -19,6 +19,15 @@ internal sealed record AudioSignalStep(string Title, string Detail);
 internal sealed record AudioSignalPath(AudioSignalStatus Status, string Title, string Detail, string OutputLabel,
     bool HiRes, IReadOnlyList<AudioSignalStep> Steps, string? Fallback = null)
 {
+    public string ChipLabel => Status switch
+    {
+        AudioSignalStatus.MatchingPcm => "Bit-perfect",
+        AudioSignalStatus.Dsp => "DSP",
+        AudioSignalStatus.Shared => "Shared · giữ tần số",
+        AudioSignalStatus.Resampled => "Shared · đổi tần số",
+        _ => OutputLabel
+    };
+
     public static AudioSignalPath Describe(TrackDetails? track, bool hasSession, bool suspended)
     {
         if (track is null)
@@ -27,7 +36,7 @@ internal sealed record AudioSignalPath(AudioSignalStatus Status, string Title, s
                 "Mở một bài để xem định dạng từ file nguồn đến thiết bị phát.", "Tín hiệu", false, []);
         }
 
-        bool hiRes = track.Source.BitsPerSample > 16 && track.Source.SampleRate > 48000;
+        bool hiRes = TrackFormat.IsHighResolution(track.Source.BitsPerSample, track.Source.SampleRate);
         var steps = new List<AudioSignalStep>
         {
             new("File nguồn", Format(track.Source)),
@@ -77,9 +86,12 @@ internal sealed record AudioSignalPath(AudioSignalStatus Status, string Title, s
                     "Aurelia dùng Shared vì Windows không mở được Exclusive.",
                 _ => null
             };
-            return new(resampled ? AudioSignalStatus.Resampled : AudioSignalStatus.Shared, "Qua bộ trộn Windows",
-                resampled ? $"Windows đổi tần số lấy mẫu {rateChange}."
-                    : $"Tần số lấy mẫu tại bộ trộn là {Rate(track.Mix.SampleRate)}.",
+            bool rateChanged = track.Source.SampleRate != track.Output.SampleRate || resampled;
+            return new(rateChanged ? AudioSignalStatus.Resampled : AudioSignalStatus.Shared,
+                rateChanged ? "Shared · đổi tần số" : "Shared · giữ tần số",
+                resampled ? $"Windows đổi tần số lấy mẫu {rateChange}." : rateChanged
+                    ? $"Luồng được đổi từ {Rate(track.Source.SampleRate)} sang {Rate(track.Output.SampleRate)} trước bộ trộn Windows."
+                    : $"Bộ trộn Windows giữ tần số lấy mẫu {Rate(track.Mix.SampleRate)}.",
                 outputLabel, hiRes, steps, fallback);
         }
         if (track.IsEqualized)
@@ -93,7 +105,7 @@ internal sealed record AudioSignalPath(AudioSignalStatus Status, string Title, s
             track.Source.Channels == track.Decoded.Channels &&
             track.Decoded == track.WasapiInput && track.WasapiInput == track.Output;
         return matchingPcm
-            ? new(AudioSignalStatus.MatchingPcm, "PCM khớp định dạng nguồn",
+            ? new(AudioSignalStatus.MatchingPcm, "Bit-perfect",
                 "WASAPI Exclusive giữ nguyên tần số lấy mẫu, số kênh và số bit hữu dụng của nguồn.",
                 outputLabel, hiRes, steps)
             : new(AudioSignalStatus.Exclusive, "WASAPI Exclusive",

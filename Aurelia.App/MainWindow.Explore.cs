@@ -231,6 +231,7 @@ public sealed partial class MainWindow
         public string PlayName => $"Nghe thử 30 giây · {Title} · {Artist}";
         public string SaveLabel => IsSaved ? "Bỏ lưu" : "Lưu";
         public string CardSaveLabel => IsSaved ? "Bỏ lưu" : "Lưu để nghe sau";
+        public Visibility SavedBookmark => IsSaved ? Visibility.Visible : Visibility.Collapsed;
         public string SaveName => $"{CardSaveLabel} · {Title} · {Artist}";
 
         public void SetSaved(bool saved)
@@ -238,6 +239,7 @@ public sealed partial class MainWindow
             IsSaved = saved;
             PropertyChanged?.Invoke(this, new(nameof(SaveLabel)));
             PropertyChanged?.Invoke(this, new(nameof(CardSaveLabel)));
+            PropertyChanged?.Invoke(this, new(nameof(SavedBookmark)));
             PropertyChanged?.Invoke(this, new(nameof(SaveName)));
         }
     }

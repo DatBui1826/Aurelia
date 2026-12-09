@@ -88,7 +88,7 @@ internal sealed partial class EqualizerDialog : ContentDialog
         chooseBand.Children.Add(_add);
 
         InitializeResponse(sampleRate);
-        UIElement[] elements = [_notice, settingsRow, _graph, _responseSummary, chooseBand, _bandsPanel,
+        UIElement[] elements = [_notice, settingsRow, _clipWarning, _graph, _responseSummary, chooseBand, _bandsPanel,
             CreateAuditionPanel(togglePlayback), _sourceLink, CreateHeadphonePicker(), managePresets];
         foreach (UIElement element in elements)
         {

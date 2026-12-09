@@ -53,7 +53,7 @@ public sealed partial class MainWindow
     }
 
     private async Task<OnlineLyrics?> FindOnlineLyricsAsync(LyricsTrack track, LyricsQuery? query, TimeSpan duration,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool retryOnline)
     {
         if (query is null || duration <= TimeSpan.Zero)
         {
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         }
 
         LyricsCandidate? result = null;
-        if (track.Prefetch is { } prefetch && await prefetch.Candidates.WaitAsync(cancellationToken) is { } early)
+        if (!retryOnline && track.Prefetch is { } prefetch && await prefetch.Candidates.WaitAsync(cancellationToken) is { } early)
         {
             result = LrclibClient.Match(query, duration, early);
             if (result is not null || prefetch.Query == query)

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Aurelia.App.Drive;
 using Aurelia.Audio;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.UI.ViewManagement;
@@ -17,10 +18,67 @@ public sealed partial class MainWindow
     private LyricsTrack? _nowIdentityTrack;
     private ExploreCard? _nowExploreSample;
     private LyricsTrack? _nowArtworkRequested;
-    private DrivePlaybackQueue? _nowShownQueue;
+    private object? _nowShownQueue;
     private int _nowShownQueueCount = -1;
     private bool _nowFollowQueued;
     private bool _driveNoticeForPlayback;
+    private bool _showSideLyrics;
+    private bool LyricsPaneVisible => SideLyrics.Visibility == Visibility.Visible ||
+        (NowPlayingSection.Visibility == Visibility.Visible && NowTabs.SelectedItem == NowLyricsTab);
+
+    private void OpenPlayerLyricsClicked(object sender, RoutedEventArgs args) => OpenPlayerInformation(sender, NowLyricsTab);
+    private void OpenPlayerQueueClicked(object sender, RoutedEventArgs args) => OpenPlayerInformation(sender, NowQueueTab);
+
+    private bool CanShowSideLyrics => Shell.ActualWidth > 660 && SectionContent.Visibility == Visibility.Visible &&
+        LibrarySection.Visibility == Visibility.Visible;
+
+    private void ToggleSideLyricsClicked(object sender, RoutedEventArgs args)
+    {
+        if (!CanShowSideLyrics)
+        {
+            OpenPlayerLyricsClicked(sender, args);
+            return;
+        }
+        _showSideLyrics = !_showSideLyrics;
+        UpdateLyricsPlacement();
+    }
+
+    private void CloseSideLyricsClicked(object sender, RoutedEventArgs args)
+    {
+        _showSideLyrics = false;
+        UpdateLyricsPlacement();
+        PlayerLyricsShortcut.Focus(FocusState.Programmatic);
+    }
+
+    private void UpdateLyricsPlacement()
+    {
+        if (NowLyricsHost is null || SideLyricsHost is null || PlayerLyricsShortcut is null) return;
+        bool side = CanShowSideLyrics && _showSideLyrics;
+        var host = side ? SideLyricsHost : NowLyricsHost;
+        if (!ReferenceEquals(NowLyricsPanel.Parent, host))
+        {
+            (NowLyricsPanel.Parent as Grid)?.Children.Remove(NowLyricsPanel);
+            host.Children.Add(NowLyricsPanel);
+        }
+        SideLyrics.Width = Math.Min(295, Shell.ActualWidth * 0.36);
+        SideLyrics.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        NowLyricsPanel.Visibility = side || NowTabs.SelectedItem == NowLyricsTab ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(PlayerLyricsShortcut, side ? "Đóng khung lời" : "Xem lời bài hát");
+        QueueLyricsFollow();
+    }
+
+    private void OpenPlayerInformation(object sender, SelectorBarItem tab)
+    {
+        bool keyboard = sender is Button { FocusState: FocusState.Keyboard };
+        bool compact = CompactPlayerMore.Visibility == Visibility.Visible;
+        CompactPlayerFlyout.Hide();
+        if (NowPlayingSection.Visibility != Visibility.Visible && sender is Button link)
+        {
+            _nowEntryButton = compact ? PlayerTrack : link;
+        }
+        ShowSection(NowPlayingSection, nowTab: tab);
+        if (keyboard) tab.Focus(FocusState.Keyboard);
+    }
 
     private void DismissNowPlayingClicked(object sender, RoutedEventArgs args) => DismissNowPlaying();
 
@@ -82,9 +140,23 @@ public sealed partial class MainWindow
 
         bool lyrics = sender.SelectedItem == NowLyricsTab;
         bool queue = sender.SelectedItem == NowQueueTab;
-        NowLyricsPanel.Visibility = lyrics ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLyricsPlacement();
         NowQueuePanel.Visibility = queue ? Visibility.Visible : Visibility.Collapsed;
         NowSignalPanel.Visibility = sender.SelectedItem == NowSignalTab ? Visibility.Visible : Visibility.Collapsed;
+        NowSecondaryHeader.Visibility = lyrics ? Visibility.Collapsed : Visibility.Visible;
+        if (lyrics)
+        {
+            NowInformation.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            NowInformation.BorderThickness = new Thickness(0);
+            NowInformation.Padding = new Thickness(0);
+        }
+        else
+        {
+            NowInformation.Background = GetThemeBrush("AureliaSurfaceBrush");
+            NowInformation.BorderBrush = GetThemeBrush("AureliaBorderBrush");
+            NowInformation.BorderThickness = new Thickness(1);
+            NowInformation.Padding = new Thickness(12);
+        }
         UpdateNowLyricsOptions();
         if (lyrics)
         {
@@ -96,12 +168,27 @@ public sealed partial class MainWindow
         }
     }
 
-    private void UpdateNowLyricsOptions() => LyricsTrackControls.Visibility =
-        _visibleLyricsTrack is not null && NowTabs.SelectedItem == NowLyricsTab ? Visibility.Visible : Visibility.Collapsed;
+    private void ReturnToLyricsTabClicked(object sender, RoutedEventArgs args)
+    {
+        NowTabs.SelectedItem = NowLyricsTab;
+    }
+
+    private void BackToActiveLyricClicked(object sender, RoutedEventArgs args)
+    {
+        LyricsAutoScroll.IsChecked = true;
+        ScrollToActiveLyricsLine(animate: _nowUiSettings.AnimationsEnabled);
+    }
+
+    private void UpdateNowLyricsOptions()
+    {
+        bool show = _visibleLyricsTrack is not null && NowTabs.SelectedItem == NowLyricsTab;
+        LyricsTrackControls.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        BackToActiveLyricButton.Visibility = show && _lyrics is not null ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void QueueLyricsFollow()
     {
-        if (!_nowFollowQueued && NowPlayingSection.Visibility == Visibility.Visible)
+        if (!_nowFollowQueued && LyricsPaneVisible)
         {
             _nowFollowQueued = DispatcherQueue.TryEnqueue(() =>
             {
@@ -117,21 +204,33 @@ public sealed partial class MainWindow
         {
             return;
         }
-        var queue = _driveQueue;
-        int count = queue?.RemainingCount ?? 0;
-        if (ReferenceEquals(queue, _nowShownQueue) && count == _nowShownQueueCount)
+        var local = _localQueue;
+        var drive = _driveQueue;
+        object? shown = (object?)local ?? drive;
+        int count = local?.RemainingCount ?? drive?.RemainingCount ?? 0;
+        if (ReferenceEquals(shown, _nowShownQueue) && count == _nowShownQueueCount)
         {
             return;
         }
-        _nowShownQueue = queue;
+        _nowShownQueue = shown;
         _nowShownQueueCount = count;
-        NowQueueItems.ItemsSource = queue?.GetUpcoming();
+        NowQueueItems.ItemsSource = local is not null ? local.GetUpcoming() : drive?.GetUpcoming();
+        string? name = local?.Name ?? drive?.PlaylistName;
+        NowQueuePlaylistName.Text = name ?? "";
+        NowQueuePlaylistName.Visibility = name is null ? Visibility.Collapsed : Visibility.Visible;
+        NowQueueEmpty.Text = local is not null ? "Không còn bài tiếp theo trong thư mục." :
+            name is not null ? "Không còn bài tiếp theo trong playlist." :
+            "Chưa có bài tiếp theo. Chọn một bài trong thư mục trên máy hoặc bật Phát liên tiếp trong thư viện Drive.";
         NowQueueItems.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NowQueueEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateNowDriveStatus() => NowDriveStatus.Visibility =
-        _driveNoticeForPlayback && NowPlayingSection.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+    private void UpdateNowDriveStatus()
+    {
+        NowDriveStatus.Visibility = _driveNoticeForPlayback && NowPlayingSection.Visibility == Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
+        PlaylistDriveStatus.Visibility = _driveNoticeForPlayback ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void UpdateNowPlayingTrack(TrackDetails? details)
     {
@@ -146,15 +245,17 @@ public sealed partial class MainWindow
             NowArtist.Visibility = Visibility.Collapsed;
             NowCover.Source = null;
             NowAmbientArt.Source = null;
+            GlobalAmbientArt.Source = null;
             NowExploreCover.Background = sample?.Cover;
             NowExploreCover.Visibility = sample is null ? Visibility.Collapsed : Visibility.Visible;
             NowCoverPlaceholder.Visibility = sample is null ? Visibility.Visible : Visibility.Collapsed;
         }
         NowSource.Text = details is not null ? TrackSource.Text : "";
         NowSource.Visibility = details is not null ? Visibility.Visible : Visibility.Collapsed;
+        NowQuality.Text = details?.Source.QualityBadge ?? "";
+        NowQualityBadge.Visibility = NowQuality.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         NowOpenButton.Visibility = details is null ? Visibility.Visible : Visibility.Collapsed;
-        if (track is not null && NowPlayingSection.Visibility == Visibility.Visible &&
-            !ReferenceEquals(_nowArtworkRequested, track))
+        if (track is not null && !ReferenceEquals(_nowArtworkRequested, track))
         {
             _nowArtworkRequested = track;
             _ = LoadNowArtworkAsync(track);
@@ -177,13 +278,16 @@ public sealed partial class MainWindow
             NowTitle.Text = tags.Title ?? TrackTitle.Text;
             NowArtist.Text = string.Join(" · ", new[] { tags.Artist ?? tags.AlbumArtist, tags.Album }.OfType<string>());
             NowArtist.Visibility = NowArtist.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _ = UpdateSmtcMetadataAsync(NowTitle.Text, tags.Artist ?? tags.AlbumArtist, tags.Album, bytes);
             if (bytes is not null)
             {
                 var cover = await DecodeCoverAsync(bytes, 720);
+                var ambient = await DecodeCoverAsync(bytes, 28);
                 if (IsCurrentLyricsTrack(track))
                 {
                     NowCover.Source = cover;
-                    NowAmbientArt.Source = cover;
+                    NowAmbientArt.Source = ambient;
+                    GlobalAmbientArt.Source = ambient;
                     NowCoverPlaceholder.Visibility = Visibility.Collapsed;
                 }
             }

@@ -62,6 +62,7 @@ internal sealed class DriveLibraryFilter
     }
 
     public int Count => _tracks.Count;
+    public IReadOnlyList<DriveLibraryEntry> Tracks => _tracks;
     public IReadOnlyList<DriveAlbum> Albums { get; }
     public IReadOnlyList<DriveFolderOption> Folders { get; }
 
@@ -152,7 +153,7 @@ internal sealed class DriveLibraryFilter
         return accountNumber is null ? label : $"{label} · Tài khoản Drive {accountNumber}";
     }
 
-    private static string SearchKey(string text)
+    internal static string SearchKey(string text)
     {
         string decomposed = Normalize(text, NormalizationForm.FormD);
         var key = new StringBuilder(decomposed.Length);

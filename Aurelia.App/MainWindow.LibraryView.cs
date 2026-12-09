@@ -46,6 +46,11 @@ public sealed partial class MainWindow
         {
             return;
         }
+        OpenLibraryCard(card);
+    }
+
+    private void OpenLibraryCard(DriveLibraryCard card)
+    {
         if (card.Artist is not null)
         {
             _artistPage = card;
@@ -104,6 +109,8 @@ public sealed partial class MainWindow
 
     private void RenderLibrary(IReadOnlyList<DriveLibraryEntry> rows)
     {
+        bool onDevice = LibraryTabs.SelectedItem == LibraryOnDevice;
+        bool favorites = LibraryTabs.SelectedItem == LibraryFavorites;
         bool songs = _albumPage is not null || LibraryTabs.SelectedItem == LibrarySongs;
         ListViewBase active = songs ? DriveTracks : LibraryCards;
         ListViewBase inactive = songs ? LibraryCards : DriveTracks;
@@ -113,7 +120,12 @@ public sealed partial class MainWindow
             active.Header = LibraryHeader;
         }
         inactive.Visibility = Visibility.Collapsed;
-        active.Visibility = Visibility.Visible;
+        active.Visibility = onDevice || favorites ? Visibility.Collapsed : Visibility.Visible;
+        LocalFolderPanel.Visibility = onDevice ? Visibility.Visible : Visibility.Collapsed;
+        FavoritesPanel.Visibility = favorites ? Visibility.Visible : Visibility.Collapsed;
+        DriveButton.Visibility = onDevice || favorites ? Visibility.Collapsed : Visibility.Visible;
+        ManageDriveLibraryButton.Visibility = DriveButton.Visibility;
+        if (favorites) RefreshFavoritesView();
 
         var detail = _albumPage ?? _artistPage;
         LibraryDetail.Visibility = detail is null ? Visibility.Collapsed : Visibility.Visible;
@@ -148,8 +160,103 @@ public sealed partial class MainWindow
         DriveLibraryEntry[] recent = detail is null && LibraryTabs.SelectedItem == LibraryAlbums && LibraryFilterBox.SelectedIndex == 0
             ? _recentDriveTracks.Select(id => rows.FirstOrDefault(row => row.Track.Id == id)).OfType<DriveLibraryEntry>().ToArray()
             : [];
-        LibraryRecentTracks.ItemsSource = recent;
+        UpdateRecentShelf(recent);
+    }
+
+    private void UpdateRecentShelf(DriveLibraryEntry[] recent)
+    {
+        var children = LibraryRecentTracks.Children;
+        if (children.OfType<Button>().Select(button => button.Tag).SequenceEqual(recent)) return;
+
+        for (int index = 0; index < recent.Length; index++)
+        {
+            var row = recent[index];
+            var button = children.OfType<Button>().FirstOrDefault(item => item.Tag is DriveLibraryEntry previous && previous.Track.Id == row.Track.Id);
+            if (button is null)
+            {
+                var coverBorder = new Border
+                {
+                    Width = 36, Height = 36, CornerRadius = new CornerRadius(7),
+                    Background = GetThemeBrush("AureliaRailBrush")
+                };
+                var coverGrid = new Grid();
+                coverGrid.Children.Add(new SymbolIcon(Symbol.Audio) { Foreground = GetThemeBrush("AureliaMutedBrush") });
+                var coverImage = new Image { Stretch = Stretch.UniformToFill };
+                coverImage.DataContextChanged += LibraryCoverChanged;
+                coverGrid.Children.Add(coverImage);
+                coverBorder.Child = coverGrid;
+
+                var titleText = new TextBlock { FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+                var subText = new TextBlock { FontSize = 11, Foreground = GetThemeBrush("AureliaMutedBrush"), TextTrimming = TextTrimming.CharacterEllipsis };
+                var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+                textStack.Children.Add(titleText);
+                textStack.Children.Add(subText);
+
+                var layout = new Grid { ColumnSpacing = 9 };
+                layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetColumn(textStack, 1);
+                layout.Children.Add(coverBorder);
+                layout.Children.Add(textStack);
+
+                button = new Button
+                {
+                    Width = 216, MinHeight = 52, Padding = new Thickness(7),
+                    CornerRadius = new CornerRadius(11),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Background = GetThemeBrush("AureliaSurfaceBrush"),
+                    BorderBrush = GetThemeBrush("AureliaBorderBrush"),
+                    BorderThickness = new Thickness(1),
+                    Content = layout
+                };
+                button.Click += LibraryRecentClicked;
+            }
+            button.Tag = row;
+            if (button.Content is Grid cardGrid)
+            {
+                if (cardGrid.Children[0] is Border cb && cb.Child is Grid cg && cg.Children[1] is Image img)
+                {
+                    img.DataContext = new DriveLibraryCard(row.Title, row.Credits, [row]);
+                }
+                if (cardGrid.Children[1] is StackPanel sp && sp.Children[0] is TextBlock tbTitle && sp.Children[1] is TextBlock tbSub)
+                {
+                    tbTitle.Text = row.Title;
+                    tbSub.Text = string.IsNullOrWhiteSpace(row.Credits) ? row.Quality : row.Credits;
+                }
+            }
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, row.Label);
+            int previousIndex = children.IndexOf(button);
+            if (previousIndex != index)
+            {
+                if (previousIndex >= 0) children.RemoveAt(previousIndex);
+                children.Insert(index, button);
+            }
+        }
+        while (children.Count > recent.Length) children.RemoveAt(children.Count - 1);
         LibraryRecent.Visibility = recent.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private (Button? Button, FocusState Focus, double Offset) CaptureRecentShelf()
+    {
+        var focused = Shell.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Button : null;
+        return (focused is not null && LibraryRecentTracks.Children.Contains(focused) ? focused : null,
+            focused?.FocusState ?? FocusState.Unfocused, LibraryRecentScroll.HorizontalOffset);
+    }
+
+    private void RestoreRecentShelf((Button? Button, FocusState Focus, double Offset) state)
+    {
+        if (LibraryRecent.Visibility == Visibility.Visible && (state.Button is not null || state.Offset > 0))
+        {
+            LibraryRecentScroll.UpdateLayout();
+            if (state.Button is { FocusState: FocusState.Unfocused } focused && LibraryRecentTracks.Children.Contains(focused))
+            {
+                focused.Focus(state.Focus);
+            }
+            if (LibraryRecentScroll.HorizontalOffset != state.Offset)
+            {
+                LibraryRecentScroll.ChangeView(state.Offset, null, null, disableAnimation: true);
+            }
+        }
     }
 
     private void RememberLibraryTrack(DriveTrackId id)
@@ -161,6 +268,15 @@ public sealed partial class MainWindow
             _recentDriveTracks.RemoveAt(8);
         }
         ApplyDriveLibraryFilter(id);
+    }
+
+    private void RecentShelfClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string direction }) return;
+        double step = Math.Max(120, LibraryRecentScroll.ViewportWidth * 0.8);
+        double target = LibraryRecentScroll.HorizontalOffset + (direction == "-1" ? -step : step);
+        LibraryRecentScroll.ChangeView(Math.Clamp(target, 0, LibraryRecentScroll.ScrollableWidth), null, null,
+            disableAnimation: !_nowUiSettings.AnimationsEnabled);
     }
 
     private async void LibraryRecentClicked(object sender, RoutedEventArgs args)

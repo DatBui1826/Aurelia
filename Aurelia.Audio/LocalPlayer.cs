@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wave;
 
@@ -37,12 +38,55 @@ public sealed class LocalPlayer : IDisposable
     private TimeSpan _startPosition;
     private ParametricEqualizer? _equalizer;
 
+    public static readonly string[] SupportedExtensions = [".flac", ".wav", ".m4a", ".aiff", ".aif", ".mp3"];
+    public static bool IsSupportedExtension(string extension) =>
+        SupportedExtensions.Any(ext => extension.Equals(ext, StringComparison.OrdinalIgnoreCase));
+
     public TrackDetails? Track { get; private set; }
     public bool EqualizerEnabled => _equalizer is not null;
     public bool HasPlaybackSession => _session is not null;
     public string? OutputDeviceId => _session?.Player.DeviceId;
+    public string? PreferredDeviceId { get; private set; }
     public bool IsOutputSuspended { get; private set; }
     public bool PreferExclusive { get; private set; }
+    public float? SharedVolume => _session is { Mode: PlaybackMode.Shared } session ? session.Player.Volume : null;
+
+    public static IReadOnlyList<(string? Id, string Name)> ListOutputDevices()
+    {
+        var list = new List<(string? Id, string Name)> { (null, "Mặc định của Windows") };
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            {
+                using (device)
+                {
+                    list.Add((device.ID, device.FriendlyName));
+                }
+            }
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException)
+        {
+            Debug.WriteLine(error);
+        }
+        return list;
+    }
+
+    public void SetPreferredDevice(string? deviceId)
+    {
+        if (string.Equals(PreferredDeviceId, deviceId, StringComparison.Ordinal)) return;
+        PreferredDeviceId = deviceId;
+        if (Track is { } track && _reader is { } reader && !IsOutputSuspended)
+        {
+            RestartSession(reader, track, _equalizer, PreferExclusive, position: null, allowOutputChange: true);
+        }
+    }
+
+    public void SetSharedVolume(float volume)
+    {
+        if (_session is { Mode: PlaybackMode.Shared } session) session.Player.Volume = Math.Clamp(volume, 0, 1);
+    }
+
     public bool IsOutputModeChangePending => Track is not null && PreferExclusive != CurrentOutputPreference;
 
     private bool CurrentOutputPreference => _session?.PreferExclusive ?? PreferExclusive;
@@ -66,19 +110,27 @@ public sealed class LocalPlayer : IDisposable
 
     public void Open(string path)
     {
-        bool isFlac = Path.GetExtension(path).Equals(".flac", StringComparison.OrdinalIgnoreCase);
+        string ext = Path.GetExtension(path);
+        bool isFlac = ext.Equals(".flac", StringComparison.OrdinalIgnoreCase);
+        bool isWav = ext.Equals(".wav", StringComparison.OrdinalIgnoreCase);
+        bool isAiff = ext.Equals(".aiff", StringComparison.OrdinalIgnoreCase) || ext.Equals(".aif", StringComparison.OrdinalIgnoreCase);
+        bool isMf = ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase) || ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase);
+
         TrackFormat? source = null;
         if (isFlac)
         {
             using var file = File.OpenRead(path);
             source = TrackFormat.ReadFlac(file);
         }
-        else if (!Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+        else if (!isWav && !isAiff && !isMf)
         {
-            throw new NotSupportedException("Select a FLAC or WAV file.");
+            throw new NotSupportedException("Select a FLAC, WAV, ALAC (M4A), AIFF, or MP3 file.");
         }
 
-        WaveStream reader = isFlac ? new MediaFoundationReader(path) : new WaveFileReader(path);
+        WaveStream reader = isWav ? new WaveFileReader(path)
+            : isAiff ? new AiffFileReader(path)
+            : new MediaFoundationReader(path);
+        string sourceLabel = isWav ? "WAV" : isAiff ? "AIFF" : ext.TrimStart('.').ToUpperInvariant();
         PlaybackSession? session = null;
         OutputCheckpoint? previous = null;
         try
@@ -91,9 +143,9 @@ public sealed class LocalPlayer : IDisposable
                 ReleaseOutputAt(previous.Value.Position);
             }
 
-            session = new PlaybackSession(reader, _equalizer, PreferExclusive);
+            session = new PlaybackSession(reader, _equalizer, PreferExclusive, PreferredDeviceId);
             var track = new TrackDetails(Path.GetFileName(path), duration,
-                source ?? TrackFormat.FromWaveFormat(reader.WaveFormat, "WAV"), decoded,
+                source ?? TrackFormat.FromWaveFormat(reader.WaveFormat, sourceLabel), decoded,
                 TrackFormat.FromWaveFormat(session.Player.OutputWaveFormat),
                 TrackFormat.FromWaveFormat(session.Player.DeviceMixFormat))
             {
@@ -203,7 +255,7 @@ public sealed class LocalPlayer : IDisposable
                 ReleaseOutputAt(previous.Value.Position);
             }
 
-            replacement = new PlaybackSession(reader, equalizer, preferExclusive);
+            replacement = new PlaybackSession(reader, equalizer, preferExclusive, PreferredDeviceId);
             OutputCheckpoint current = previous ?? ReadOutputCheckpoint();
             TimeSpan target = ClampPosition(position ?? current.Position, track.Duration);
             if (_session is not null)
@@ -421,7 +473,7 @@ public sealed class LocalPlayer : IDisposable
         public PlaybackMode Mode { get; }
         public ExclusiveFallback? Fallback { get; }
 
-        public PlaybackSession(WaveStream reader, ParametricEqualizer? equalizer, bool preferExclusive)
+        public PlaybackSession(WaveStream reader, ParametricEqualizer? equalizer, bool preferExclusive, string? preferredDeviceId = null)
         {
             PreferExclusive = preferExclusive;
             IWaveProvider input = equalizer?.CreateOutput(reader) ?? reader;
@@ -431,18 +483,38 @@ public sealed class LocalPlayer : IDisposable
             WasapiPlayer? exclusive = null;
             if (preferExclusive)
             {
-                exclusive = TryOpenExclusive(input, out var fallback);
+                exclusive = TryOpenExclusive(input, preferredDeviceId, out var fallback);
                 Fallback = fallback;
             }
 
             Mode = exclusive is null ? PlaybackMode.Shared : PlaybackMode.Exclusive;
-            Player = exclusive ?? OpenShared(input);
+            Player = exclusive ?? OpenShared(input, preferredDeviceId);
             Player.PlaybackStopped += OnStopped;
         }
 
-        private static WasapiPlayer OpenShared(IWaveProvider input)
+        private static MMDevice? TryResolveDevice(string? deviceId)
         {
-            var player = new WasapiPlayerBuilder().WithSharedMode().WithLatency(BufferMilliseconds).Build();
+            if (string.IsNullOrWhiteSpace(deviceId)) return null;
+            try
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                var device = enumerator.GetDevice(deviceId);
+                if (device.State == DeviceState.Active) return device;
+                device.Dispose();
+            }
+            catch (Exception error) when (error is COMException or InvalidOperationException)
+            {
+                Debug.WriteLine(error);
+            }
+            return null;
+        }
+
+        private static WasapiPlayer OpenShared(IWaveProvider input, string? preferredDeviceId)
+        {
+            var builder = new WasapiPlayerBuilder().WithSharedMode().WithLatency(BufferMilliseconds);
+            var device = TryResolveDevice(preferredDeviceId);
+            if (device is not null) builder = builder.WithDevice(device);
+            var player = builder.Build();
             try
             {
                 player.Init(input);
@@ -455,13 +527,16 @@ public sealed class LocalPlayer : IDisposable
             }
         }
 
-        private static WasapiPlayer? TryOpenExclusive(IWaveProvider input, out ExclusiveFallback? fallback)
+        private static WasapiPlayer? TryOpenExclusive(IWaveProvider input, string? preferredDeviceId, out ExclusiveFallback? fallback)
         {
             WasapiPlayer? candidate = null;
             try
             {
                 // NAudio's event-driven Exclusive path releases zero frames at EOF, which WASAPI rejects.
-                candidate = new WasapiPlayerBuilder().WithExclusiveMode().WithPollingSync().WithLatency(BufferMilliseconds).Build();
+                var builder = new WasapiPlayerBuilder().WithExclusiveMode().WithPollingSync().WithLatency(BufferMilliseconds);
+                var device = TryResolveDevice(preferredDeviceId);
+                if (device is not null) builder = builder.WithDevice(device);
+                candidate = builder.Build();
                 if (!candidate.GetPlaybackCapability(input.WaveFormat).Supported)
                 {
                     fallback = new ExclusiveFallback(ExclusiveFallbackReason.UnsupportedFormat);

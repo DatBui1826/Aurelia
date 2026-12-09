@@ -6,6 +6,9 @@ namespace Aurelia.Audio;
 public sealed record TrackFormat(int SampleRate, int BitsPerSample, int Channels, string Encoding)
 {
     public int ContainerBits { get; init; } = BitsPerSample;
+    public static bool IsHighResolution(int bits, int rate) => bits >= 24 || rate > 44100;
+    public string? QualityBadge => IsHighResolution(BitsPerSample, SampleRate) ? "Hi-Res" :
+        BitsPerSample == 16 && SampleRate == 44100 && Channels == 2 ? "CD Quality" : null;
 
     public static TrackFormat ReadFlac(Stream file) => ReadFlac(file, out _);
 

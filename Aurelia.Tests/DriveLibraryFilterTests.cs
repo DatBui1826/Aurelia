@@ -19,7 +19,7 @@ public sealed class DriveLibraryFilterTests
         [
             new(Night, tags, new(24, 96000, TimeSpan.FromSeconds(123))),
             new(OtherAccount, tags with { Artist = "A\u0301NH" }, new(24, 96000, null)),
-            new(Morning, tags, new(24, 48000, null)),
+            new(Morning, tags, new(16, 44100, null)),
             new(Track("account-a", "unknown", "unknown.flac"))
         ];
         var library = new DriveLibraryFilter(rows);

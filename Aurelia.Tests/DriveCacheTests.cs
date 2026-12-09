@@ -19,6 +19,52 @@ public sealed class DriveCacheTests : IDisposable
     private string LibraryPath => Path.Combine(_directory.FullName, "library.db");
 
     [Fact]
+    public async Task DownloadsIntoChosenFolderWithoutUsingCacheOrOverwritingOtherMusic()
+    {
+        var track = Track("export") with { Name = "../CON.flac" };
+        string folder = _directory.CreateSubdirectory("Music").FullName;
+        string conflict = Path.Combine(folder, "_CON.flac");
+        File.WriteAllText(conflict, "existing music");
+        using var transport = new GroupDownloadHttp(_audio, [track]);
+        using var http = new HttpClient(transport);
+        var playback = CreateGroupPlayback(new DriveCache(CachePath, maxBytes: 1), http, [track]);
+
+        string saved = await playback.DownloadToFolderAsync(track, folder, _progress, CancellationToken.None);
+        string repeated = await playback.DownloadToFolderAsync(track, folder, _progress, CancellationToken.None);
+
+        Assert.Equal(Path.Combine(folder, "_CON (2).flac"), saved);
+        Assert.Equal(saved, repeated);
+        Assert.Equal(_audio, File.ReadAllBytes(saved));
+        Assert.Equal("existing music", File.ReadAllText(conflict));
+        Assert.False(Directory.Exists(CachePath));
+        Assert.Empty(Directory.EnumerateFiles(folder, "*.part"));
+        Assert.Contains(LocalMusicFolder.Read(folder), entry => entry.Path == saved);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelledOrUnverifiedDriveFileIsNeverPublished(bool cancelDuringTransfer)
+    {
+        var track = Track("export");
+        if (!cancelDuringTransfer) track = track with { Md5 = new string('1', 32) };
+        string folder = _directory.CreateSubdirectory("Music").FullName;
+        using var transport = new GroupDownloadHttp(_audio, [track]);
+        using var http = new HttpClient(transport);
+        using var cancellation = new CancellationTokenSource();
+        var progress = new InlineProgress<double>(percent =>
+        {
+            if (cancelDuringTransfer && percent > 0) cancellation.Cancel();
+        });
+        var playback = CreateGroupPlayback(new DriveCache(CachePath), http, [track]);
+
+        Task<string> Download() => playback.DownloadToFolderAsync(track, folder, progress, cancellation.Token);
+        if (cancelDuringTransfer) await Assert.ThrowsAnyAsync<OperationCanceledException>(Download);
+        else await Assert.ThrowsAsync<DriveException>(Download);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(folder));
+    }
+
+    [Fact]
     public async Task ReadingCoverMetadataKeepsTheCacheEvictionOrderAndAllowsCleanup()
     {
         var track = Track("cover");

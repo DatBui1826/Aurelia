@@ -5,16 +5,36 @@
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="AureliaBackgroundBrush" Color="#F8F4F2" />
-                    <SolidColorBrush x:Key="AureliaRailBrush" Color="#F0E8E6" />
-                    <SolidColorBrush x:Key="AureliaSurfaceBrush" Color="#FFFDFB" />
+                    <SolidColorBrush x:Key="AureliaControlBorderBrush" Color="#70616D" />
+                    <SolidColorBrush x:Key="AureliaSliderTrackBrush" Color="#776571" />
+                    <SolidColorBrush x:Key="AureliaInactiveLyricBrush" Color="#80747D" />
+                    <SolidColorBrush x:Key="AureliaSignalGoodBrush" Color="#24643E" />
+                    <SolidColorBrush x:Key="AureliaSignalDspBrush" Color="#683694" />
+                    <SolidColorBrush x:Key="AureliaSignalWarningBrush" Color="#93491B" />
+                    <Color x:Key="AureliaLyricSurfaceColor">#FFFDFB</Color>
+                    <Color x:Key="AureliaLyricFadeColor">#00FFFDFB</Color>
+                    <StaticResource x:Key="TextControlBorderBrush" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="ComboBoxBorderBrush" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="ComboBoxBorderBrushPointerOver" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="SliderTrackFill" ResourceKey="AureliaSliderTrackBrush" />
+                    <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="AureliaSliderTrackBrush" />
+                    <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="AureliaSliderTrackBrush" />
+                    <SolidColorBrush x:Key="AureliaBackgroundBrush" Color="#B8F8F4F2" />
+                    <SolidColorBrush x:Key="AureliaRailBrush" Color="#CCF0E8E6" />
+                    <SolidColorBrush x:Key="AureliaSurfaceBrush" Color="#CCFFFDFB" />
+                    <SolidColorBrush x:Key="AureliaGlassPillBrush" Color="#B8FFFDFB" />
+                    <SolidColorBrush x:Key="AureliaNavActiveBrush" Color="#E0FFFDFB" />
+                    <SolidColorBrush x:Key="AureliaImmersiveVeilBrush" Color="#B8F8F4F2" />
                     <SolidColorBrush x:Key="AureliaTextBrush" Color="#291E2C" />
                     <StaticResource x:Key="AureliaActiveLyricBrush" ResourceKey="AureliaTextBrush" />
                     <SolidColorBrush x:Key="AureliaMutedBrush" Color="#574755" />
+                    <StaticResource x:Key="AureliaPendingLyricBrush" ResourceKey="AureliaMutedBrush" />
                     <SolidColorBrush x:Key="AureliaAccentBrush" Color="#754619" />
+                    <StaticResource x:Key="AureliaActiveWordBrush" ResourceKey="AureliaAccentBrush" />
                     <SolidColorBrush x:Key="AureliaAccentHoverBrush" Color="#5F3612" />
                     <SolidColorBrush x:Key="AureliaOnAccentBrush" Color="#FFFAF3" />
-                    <SolidColorBrush x:Key="AureliaBorderBrush" Color="#BCAAAE" />
+                    <SolidColorBrush x:Key="AureliaBorderBrush" Color="#4870616D" />
                     <StaticResource x:Key="AccentButtonBackground" ResourceKey="AureliaAccentBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AureliaAccentHoverBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AureliaAccentBrush" />
@@ -29,16 +49,36 @@
                     <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="AureliaAccentBrush" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="AureliaBackgroundBrush" Color="#17131E" />
-                    <SolidColorBrush x:Key="AureliaRailBrush" Color="#211927" />
-                    <SolidColorBrush x:Key="AureliaSurfaceBrush" Color="#2B2133" />
+                    <SolidColorBrush x:Key="AureliaControlBorderBrush" Color="#A990AA" />
+                    <SolidColorBrush x:Key="AureliaSliderTrackBrush" Color="#9C879E" />
+                    <SolidColorBrush x:Key="AureliaInactiveLyricBrush" Color="#A59AA9" />
+                    <SolidColorBrush x:Key="AureliaSignalGoodBrush" Color="#95DBAC" />
+                    <SolidColorBrush x:Key="AureliaSignalDspBrush" Color="#D8B2FE" />
+                    <SolidColorBrush x:Key="AureliaSignalWarningBrush" Color="#FFC18E" />
+                    <Color x:Key="AureliaLyricSurfaceColor">#2B2133</Color>
+                    <Color x:Key="AureliaLyricFadeColor">#002B2133</Color>
+                    <StaticResource x:Key="TextControlBorderBrush" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="ComboBoxBorderBrush" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="ComboBoxBorderBrushPointerOver" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="SliderTrackFill" ResourceKey="AureliaSliderTrackBrush" />
+                    <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="AureliaSliderTrackBrush" />
+                    <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="AureliaSliderTrackBrush" />
+                    <SolidColorBrush x:Key="AureliaBackgroundBrush" Color="#AD140F1C" />
+                    <SolidColorBrush x:Key="AureliaRailBrush" Color="#B81D1527" />
+                    <SolidColorBrush x:Key="AureliaSurfaceBrush" Color="#9E2D223A" />
+                    <SolidColorBrush x:Key="AureliaGlassPillBrush" Color="#26FFF5EE" />
+                    <SolidColorBrush x:Key="AureliaNavActiveBrush" Color="#B8362946" />
+                    <SolidColorBrush x:Key="AureliaImmersiveVeilBrush" Color="#A6140F1C" />
                     <SolidColorBrush x:Key="AureliaTextBrush" Color="#FFF5EE" />
                     <StaticResource x:Key="AureliaActiveLyricBrush" ResourceKey="AureliaTextBrush" />
                     <SolidColorBrush x:Key="AureliaMutedBrush" Color="#D0BFD0" />
+                    <StaticResource x:Key="AureliaPendingLyricBrush" ResourceKey="AureliaMutedBrush" />
                     <SolidColorBrush x:Key="AureliaAccentBrush" Color="#F5C78C" />
+                    <StaticResource x:Key="AureliaActiveWordBrush" ResourceKey="AureliaAccentBrush" />
                     <SolidColorBrush x:Key="AureliaAccentHoverBrush" Color="#FFDAA8" />
                     <SolidColorBrush x:Key="AureliaOnAccentBrush" Color="#23171F" />
-                    <SolidColorBrush x:Key="AureliaBorderBrush" Color="#887587" />
+                    <SolidColorBrush x:Key="AureliaBorderBrush" Color="#3DFFF5EE" />
                     <StaticResource x:Key="AccentButtonBackground" ResourceKey="AureliaAccentBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AureliaAccentHoverBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AureliaAccentBrush" />
@@ -53,13 +93,33 @@
                     <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="AureliaAccentBrush" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="AureliaControlBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="AureliaSliderTrackBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="AureliaInactiveLyricBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="AureliaSignalGoodBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="AureliaSignalDspBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="AureliaSignalWarningBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <Color x:Key="AureliaLyricSurfaceColor">Transparent</Color>
+                    <Color x:Key="AureliaLyricFadeColor">Transparent</Color>
+                    <StaticResource x:Key="TextControlBorderBrush" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="ComboBoxBorderBrush" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="ComboBoxBorderBrushPointerOver" ResourceKey="AureliaControlBorderBrush" />
+                    <StaticResource x:Key="SliderTrackFill" ResourceKey="AureliaSliderTrackBrush" />
+                    <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="AureliaSliderTrackBrush" />
+                    <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="AureliaSliderTrackBrush" />
                     <SolidColorBrush x:Key="AureliaBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="AureliaRailBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="AureliaSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="AureliaGlassPillBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="AureliaNavActiveBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="AureliaImmersiveVeilBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="AureliaTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="AureliaActiveLyricBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="AureliaActiveLyricBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <StaticResource x:Key="AureliaPendingLyricBrush" ResourceKey="AureliaActiveLyricBrush" />
                     <SolidColorBrush x:Key="AureliaMutedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="AureliaAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <StaticResource x:Key="AureliaActiveWordBrush" ResourceKey="AureliaAccentBrush" />
                     <SolidColorBrush x:Key="AureliaAccentHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="AureliaOnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="AureliaBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
@@ -80,6 +140,14 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources />
             </ResourceDictionary.MergedDictionaries>
+            <Style TargetType="TextBox">
+                <Setter Property="BorderBrush" Value="{ThemeResource AureliaControlBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+            </Style>
+            <Style TargetType="ComboBox">
+                <Setter Property="BorderBrush" Value="{ThemeResource AureliaControlBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+            </Style>
             <Style x:Key="AureliaSectionButtonStyle" TargetType="Button"
                 BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="HorizontalAlignment" Value="Stretch" />

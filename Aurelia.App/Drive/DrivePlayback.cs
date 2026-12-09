@@ -5,6 +5,14 @@ internal sealed class DrivePlayback(DriveClient drive, DriveLibrary library, Dri
     internal sealed record PreparedTrack(DriveTrack Track, DriveCache.CachedTrack File, bool Offline, AudioFileTags? Tags);
     internal sealed record OfflineGroupResult(int Saved, int Unavailable, string? FirstUnavailable);
 
+    public async Task<string> DownloadToFolderAsync(DriveTrack selected, string folder, IProgress<double> progress,
+        CancellationToken cancellationToken)
+    {
+        var (current, token) = await drive.CheckTrackAsync(selected, cancellationToken).ConfigureAwait(false);
+        return await DriveFileDownload.SaveToFolderAsync(current, folder, cancel => drive.OpenDownloadAsync(current, token, cancel),
+            progress, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<OfflineGroupResult> KeepTracksOfflineAsync(IReadOnlyList<DriveTrack> tracks,
         Action<int, DriveTrack> onPreparing, IProgress<double> progress, CancellationToken cancellationToken)
     {

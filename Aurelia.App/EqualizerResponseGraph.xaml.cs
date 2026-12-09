@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
+using Windows.System;
 
 namespace Aurelia.App;
 
@@ -20,6 +21,7 @@ internal sealed partial class EqualizerResponseGraph : UserControl
     private int _selected = -1;
     private int _dragBand = -1;
     private uint _dragPointer;
+    private Point _dragOffset;
     private Point _dragStart;
     private bool _dragMoved;
 
@@ -31,6 +33,7 @@ internal sealed partial class EqualizerResponseGraph : UserControl
 
     public event Action<int>? BandSelected;
     public event Action<int, float, float>? BandDragged;
+    public event Action<int, EqBand>? BandAdjusted;
 
     public void ShowResponse(EqFrequencyResponse? response, IReadOnlyList<EqBand> bands, float preamp, int selected)
     {
@@ -136,31 +139,84 @@ internal sealed partial class EqualizerResponseGraph : UserControl
             return;
         }
 
-        double nearest = 15 * 15;
-        int chosen = -1;
-        for (int index = 0; index < _bands.Count; index++)
-        {
-            double distance = DistanceSquared(BandPosition(_bands[index]), input.Position);
-            if (distance < nearest || (distance == nearest && index == _selected))
-            {
-                chosen = index;
-                nearest = distance;
-            }
-        }
+        int chosen = HitBand(input.Position);
         if (chosen < 0)
         {
             return;
         }
 
+        Focus(FocusState.Pointer);
         BandSelected?.Invoke(chosen);
         if (Chart.CapturePointer(args.Pointer))
         {
+            Point center = BandPosition(_bands[chosen]);
+            _dragOffset = new Point(input.Position.X - center.X, input.Position.Y - center.Y);
             _dragBand = chosen;
             _dragPointer = args.Pointer.PointerId;
             _dragStart = input.Position;
             _dragMoved = false;
         }
         args.Handled = true;
+    }
+
+    private int HitBand(Point point)
+    {
+        double nearest = 15 * 15;
+        int hit = -1;
+        for (int index = 0; index < _bands.Count; index++)
+        {
+            double distance = DistanceSquared(BandPosition(_bands[index]), point);
+            if (distance < nearest || (distance == nearest && index == _selected))
+            {
+                hit = index;
+                nearest = distance;
+            }
+        }
+        return hit;
+    }
+
+    private void GraphKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (_selected < 0 || _selected >= _bands.Count) return;
+        var band = _bands[_selected];
+        switch (args.Key)
+        {
+            case VirtualKey.Left: UpdateBand(_selected, band with { FrequencyHz = MathF.Round(band.FrequencyHz / 1.059463f) }); break;
+            case VirtualKey.Right: UpdateBand(_selected, band with { FrequencyHz = MathF.Round(band.FrequencyHz * 1.059463f) }); break;
+            case VirtualKey.Up: UpdateBand(_selected, band with { GainDb = band.GainDb + 0.5f }); break;
+            case VirtualKey.Down: UpdateBand(_selected, band with { GainDb = band.GainDb - 0.5f }); break;
+            case (VirtualKey)219: ChangeQ(_selected, -1); break;
+            case (VirtualKey)221: ChangeQ(_selected, 1); break;
+            default: return;
+        }
+        args.Handled = true;
+    }
+
+    private void ChartPointerWheelChanged(object sender, PointerRoutedEventArgs args)
+    {
+        var input = args.GetCurrentPoint(Chart);
+        int hit = HitBand(input.Position);
+        int delta = input.Properties.MouseWheelDelta;
+        if (hit < 0 || delta == 0) return;
+        BandSelected?.Invoke(hit);
+        ChangeQ(hit, Math.Sign(delta));
+        args.Handled = true;
+    }
+
+    private void ChangeQ(int index, int direction) => UpdateBand(index, _bands[index] with { Q = MathF.Round(_bands[index].Q + direction * 0.1f, 1) });
+
+    private void UpdateBand(int index, EqBand band)
+    {
+        var adjusted = band with
+        {
+            FrequencyHz = Math.Clamp(band.FrequencyHz, ParametricEqualizer.MinFrequencyHz, ParametricEqualizer.MaxFrequencyHz),
+            GainDb = Math.Clamp(band.GainDb, ParametricEqualizer.MinGainDb, ParametricEqualizer.MaxGainDb),
+            Q = Math.Clamp(band.Q, ParametricEqualizer.MinQ, ParametricEqualizer.MaxQ)
+        };
+        var updated = _bands.ToArray();
+        updated[index] = adjusted;
+        _bands = updated;
+        BandAdjusted?.Invoke(index, adjusted);
     }
 
     private void ChartPointerMoved(object sender, PointerRoutedEventArgs args)
@@ -174,8 +230,8 @@ internal sealed partial class EqualizerResponseGraph : UserControl
         if (_dragMoved || DistanceSquared(point, _dragStart) >= 16)
         {
             _dragMoved = true;
-            float frequency = (float)Math.Round(FrequencyAt(point.X));
-            float gain = (float)Math.Round(GainLimit - (point.Y - Plot.Top) / Plot.Height * 2 * GainLimit, 1);
+            float frequency = (float)Math.Round(FrequencyAt(point.X - _dragOffset.X));
+            float gain = (float)Math.Round(GainLimit - (point.Y - _dragOffset.Y - Plot.Top) / Plot.Height * 2 * GainLimit, 1);
             BandDragged?.Invoke(_dragBand, frequency, Math.Clamp(gain, ParametricEqualizer.MinGainDb, ParametricEqualizer.MaxGainDb));
         }
         args.Handled = true;

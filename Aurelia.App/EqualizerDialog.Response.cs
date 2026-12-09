@@ -13,7 +13,8 @@ internal sealed partial class EqualizerDialog
     private const int ReferenceSampleRate = 48000;
     private readonly CheckBox _autoPreamp = new() { Content = "Preamp tự động", VerticalAlignment = VerticalAlignment.Bottom };
     private readonly EqualizerResponseGraph _graph = new();
-    private readonly TextBlock _responseSummary = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _responseSummary = new() { FontSize = 12, MaxLines = 2, TextWrapping = TextWrapping.Wrap, Height = 35 };
+    private readonly TextBlock _clipWarning = new() { FontSize = 12, MaxLines = 2, TextWrapping = TextWrapping.Wrap, Height = 35 };
     private Func<int?> _sampleRate = null!;
     private DispatcherQueueTimer _responseTimer = null!;
     private bool _loadingFields;
@@ -44,6 +45,7 @@ internal sealed partial class EqualizerDialog
 
         AutomationProperties.SetName(_autoPreamp, "Tự động đặt tiền khuếch đại để giảm nguy cơ clip");
         AutomationProperties.SetLiveSetting(_responseSummary, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_clipWarning, AutomationLiveSetting.Polite);
         _preamp.TextChanged += (_, _) =>
         {
             if (_autoPreamp.IsChecked != true)
@@ -54,6 +56,13 @@ internal sealed partial class EqualizerDialog
         _autoPreamp.Checked += (_, _) => SetAutoPreamp(true);
         _autoPreamp.Unchecked += (_, _) => SetAutoPreamp(false);
         _graph.BandSelected += index => _bandSelector.SelectedIndex = index;
+        _graph.BandAdjusted += (index, band) =>
+        {
+            BandFields fields = _bands[index];
+            fields.Frequency.Text = band.FrequencyHz.ToString(CultureInfo.CurrentCulture);
+            fields.Gain.Text = band.GainDb.ToString(CultureInfo.CurrentCulture);
+            fields.Q.Text = band.Q.ToString(CultureInfo.CurrentCulture);
+        };
         _graph.BandDragged += (index, frequency, gain) =>
         {
             BandFields fields = _bands[index];
@@ -108,6 +117,7 @@ internal sealed partial class EqualizerDialog
         {
             _graph.ShowResponse(null, [], 0, -1);
             _responseSummary.Text = "Hoàn tất các giá trị đang nhập để xem đáp tuyến.";
+            _clipWarning.Text = "";
             return;
         }
 
@@ -129,11 +139,12 @@ internal sealed partial class EqualizerDialog
         {
             label += $" · {skipped} dải ngoài giới hạn tần số";
         }
-        label += peak > 0.05 ? $"\nCó thể clip · đỉnh khoảng +{peak:0.0} dB."
-            : "\nKéo điểm hoặc chọn dải để chỉnh.";
+        label += "\nKéo điểm hoặc chọn dải để chỉnh.";
         if (_responseSummary.Text != label)
         {
             _responseSummary.Text = label;
         }
+        string warning = peak > 0.05 ? $"Có thể clip · đỉnh khoảng +{peak:0.0} dB." : "";
+        if (_clipWarning.Text != warning) _clipWarning.Text = warning;
     }
 }

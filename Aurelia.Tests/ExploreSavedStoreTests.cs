@@ -24,5 +24,20 @@ public sealed class ExploreSavedStoreTests : IDisposable
         Assert.Equal(["san-nha-giua-trua"], store.ReadAll());
     }
 
+    [Fact]
+    public void FavoriteTracksSurviveReopeningAndStaySeparateFromExploreBookmarks()
+    {
+        string path = Path.Combine(_folder.FullName, "library.db");
+        var store = new ExploreSavedStore(path);
+        store.SetSaved("sample", true);
+        store.SetFavorite("sample:sample", true);
+        store.SetFavorite("local:C:/nhac/hay.flac", true);
+        store.SetFavorite("sample:sample", false);
+
+        var reopened = new ExploreSavedStore(path);
+        Assert.Equal(["sample"], reopened.ReadAll());
+        Assert.Equal(["local:C:/nhac/hay.flac"], reopened.ReadFavorites());
+    }
+
     public void Dispose() => _folder.Delete(recursive: true);
 }

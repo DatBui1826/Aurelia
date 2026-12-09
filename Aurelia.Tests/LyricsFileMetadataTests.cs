@@ -126,7 +126,7 @@ public sealed class LyricsFileMetadataTests
             Assert.Equal(track, initial.Track);
             Assert.Null(initial.Format);
             Assert.Equal(track.Name, initial.Label);
-            WithFlac(["TITLE=Đêm Trắng", "ARTIST=Hai Mùa", "ARTIST=Hạ Vũ", "ALBUM=Thành Phố"], path =>
+            WithFlac(["TITLE=Đêm Trắng", "ARTIST=Hai Mùa", "ARTIST=Hạ Vũ", "ALBUM=Thành Phố", "GENRE= Jazz ", "GENRE=jazz", "GENRE=Indie"], path =>
                 Assert.NotNull(library.IndexAudioTags(track, path)));
 
             var reopened = new DriveLibrary(database);
@@ -137,6 +137,9 @@ public sealed class LyricsFileMetadataTests
             Assert.Equal(track, found.Track);
             Assert.Equal(new DriveAudioFormat(24, 96000, TimeSpan.FromSeconds(8)), found.Format);
             Assert.Equal("Đêm Trắng · Hai Mùa, Hạ Vũ · Thành Phố", found.Label);
+            Assert.True(found.GenresIndexed);
+            Assert.Equal(["Jazz", "Indie"], found.Tags!.Genres);
+            Assert.False(reopened.List().Single(row => row.Track.Id == otherAccount.Id).GenresIndexed);
             Assert.Equal(found.Tags, reopened.IndexAudioTags(track, Path.Combine(directory.FullName, "missing.flac")));
             Assert.Equal(2, filter.Apply("download-042").Count);
 
@@ -145,6 +148,7 @@ public sealed class LyricsFileMetadataTests
             WithFlac(["TITLE=Đêm Trắng"], path => Assert.Null(reopened.IndexAudioTags(track, path)));
             Assert.Empty(new DriveLibraryFilter(reopened.List()).Apply("dem trang"));
             Assert.All(reopened.List(), row => Assert.Null(row.Format));
+            Assert.All(reopened.List(), row => Assert.False(row.GenresIndexed));
             Assert.Equal(track.Name, new DriveLibraryFilter(reopened.List()).Find(track.Id)?.Label);
         }
         finally

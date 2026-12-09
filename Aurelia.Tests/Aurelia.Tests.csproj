@@ -19,20 +19,26 @@
     <Compile Include="../Aurelia.App/Drive/DriveCache.cs" Link="Drive/DriveCache.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveCache.Offline.cs" Link="Drive/DriveCache.Offline.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveClient.cs" Link="Drive/DriveClient.cs" />
+    <Compile Include="../Aurelia.App/Drive/DriveFileDownload.cs" Link="Drive/DriveFileDownload.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveConnectionStore.cs" Link="Drive/DriveConnectionStore.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveItemId.cs" Link="Drive/DriveItemId.cs" />
+    <Compile Include="../Aurelia.App/Drive/DriveGenrePlaylist.cs" Link="Drive/DriveGenrePlaylist.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveLibrary.cs" Link="Drive/DriveLibrary.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveLibraryFilter.cs" Link="Drive/DriveLibraryFilter.cs" />
     <Compile Include="../Aurelia.App/Drive/DrivePlayback.cs" Link="Drive/DrivePlayback.cs" />
     <Compile Include="../Aurelia.App/Drive/DrivePlaybackQueue.cs" Link="Drive/DrivePlaybackQueue.cs" />
+    <Compile Include="../Aurelia.App/Drive/DrivePlaylistStore.cs" Link="Drive/DrivePlaylistStore.cs" />
     <Compile Include="../Aurelia.App/Drive/DriveRetry.cs" Link="Drive/DriveRetry.cs" />
     <Compile Include="../Aurelia.App/Drive/PickerCallback.cs" Link="Drive/PickerCallback.cs" />
     <Compile Include="../Aurelia.App/LyricsFileMetadata.cs" Link="LyricsFileMetadata.cs" />
+    <Compile Include="../Aurelia.App/LocalMusicFolder.cs" Link="LocalMusicFolder.cs" />
+    <Compile Include="../Aurelia.App/PlaybackQueue.cs" Link="PlaybackQueue.cs" />
     <Compile Include="../Aurelia.App/AudioFileTags.cs" Link="AudioFileTags.cs" />
     <Compile Include="../Aurelia.App/AudioSignalPath.cs" Link="AudioSignalPath.cs" />
     <Compile Include="../Aurelia.App/LyricsStore.cs" Link="LyricsStore.cs" />
     <Compile Include="../Aurelia.App/EqPresetStore.cs" Link="EqPresetStore.cs" />
     <Compile Include="../Aurelia.App/ExploreSavedStore.cs" Link="ExploreSavedStore.cs" />
+    <Compile Include="../Aurelia.App/SessionStateStore.cs" Link="SessionStateStore.cs" />
     <Compile Include="../Aurelia.App/EqualizerSelection.cs" Link="EqualizerSelection.cs" />
     <Compile Include="../Aurelia.App/Presets/AutoEqCatalog.cs" Link="Presets/AutoEqCatalog.cs" />
     <EmbeddedResource Include="../Aurelia.App/Presets/AutoEqCatalog.json" LogicalName="Aurelia.AutoEqCatalog.json" />

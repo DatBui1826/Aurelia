@@ -14,7 +14,40 @@ public sealed partial class MainWindow
     private DefaultDeviceChangedEventArgs? _pendingOutputChange;
     private Task _outputSuspension = Task.CompletedTask;
     private bool _syncingOutputMode;
+    private bool _syncingAudioDevices;
     private (TrackDetails? Track, bool HasSession, bool Suspended)? _displayedSignal;
+
+    private sealed record AudioDeviceOption(string? Id, string Name);
+
+    private void RefreshAudioDeviceList()
+    {
+        if (AudioDeviceSelector is null) return;
+        _syncingAudioDevices = true;
+        try
+        {
+            var options = LocalPlayer.ListOutputDevices()
+                .Select(d => new AudioDeviceOption(d.Id, d.Name))
+                .ToArray();
+            AudioDeviceSelector.ItemsSource = options;
+            AudioDeviceSelector.SelectedItem = options.FirstOrDefault(o =>
+                string.Equals(o.Id, _player.PreferredDeviceId, StringComparison.Ordinal)) ?? options.FirstOrDefault();
+        }
+        finally
+        {
+            _syncingAudioDevices = false;
+        }
+    }
+
+    private void RefreshAudioDevicesClicked(object sender, RoutedEventArgs args) => RefreshAudioDeviceList();
+
+    private async void AudioDeviceSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_syncingAudioDevices || _busy || _closing) return;
+        if (AudioDeviceSelector.SelectedItem is not AudioDeviceOption option) return;
+        string? targetId = option.Id;
+        await RunCommandAsync(() => Task.Run(() => _player.SetPreferredDevice(targetId)));
+        SaveSessionState();
+    }
 
     private void StartWatchingAudioOutput()
     {
@@ -53,14 +86,43 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (UpdatePosition() is { ReachedEnd: true } snapshot)
+        if (UpdatePosition() is not { } snapshot)
         {
-            await AdvanceDriveQueueAsync(snapshot);
+            return;
+        }
+
+        var interval = TimeSpan.FromMilliseconds(snapshot.IsPlaying && _lyrics?.HasWordTiming == true &&
+            LyricsPaneVisible ? 40 : 150);
+        if (_displayTimer.Interval != interval) _displayTimer.Interval = interval;
+
+        if (snapshot.ReachedEnd)
+        {
+            if (_sleepAtTrackEnd)
+            {
+                _sleepAtTrackEnd = false;
+                UpdateSleepTimerDisplay();
+                return;
+            }
+            await MovePlaybackAsync(previous: false, completion: snapshot);
         }
     }
 
     private bool TakeOutputChange() => Interlocked.Exchange(ref _pendingOutputChange, null) is { } change &&
-        _player.IsOutputDifferentFrom(change.DeviceId);
+        _player.PreferredDeviceId is null && _player.IsOutputDifferentFrom(change.DeviceId);
+
+    private void StartOpenedPlayback(string? automaticOutput, bool outputSuspended)
+    {
+        var pendingOutput = Volatile.Read(ref _pendingOutputChange);
+        if (automaticOutput is not null && (outputSuspended || _player.IsOutputDifferentFrom(automaticOutput) ||
+            pendingOutput is not null && _player.IsOutputDifferentFrom(pendingOutput.DeviceId)))
+        {
+            _player.SuspendOutput();
+        }
+        else
+        {
+            _player.SetPlaying(true);
+        }
+    }
 
     private Task SuspendPlaybackForOutputChangeAsync()
     {
@@ -69,19 +131,7 @@ public sealed partial class MainWindow
         return _outputSuspension;
     }
 
-    private void OpenSignalPathClicked(object sender, RoutedEventArgs args)
-    {
-        bool keyboard = sender is Button { FocusState: FocusState.Keyboard };
-        if (sender is Button link && NowPlayingSection.Visibility != Visibility.Visible)
-        {
-            _nowEntryButton = link;
-        }
-        ShowSection(NowPlayingSection, nowTab: NowSignalTab);
-        if (keyboard)
-        {
-            NowSignalTab.Focus(FocusState.Keyboard);
-        }
-    }
+    private void OpenSignalPathClicked(object sender, RoutedEventArgs args) => OpenPlayerInformation(sender, NowSignalTab);
 
     private void PreferExclusiveClicked(object sender, RoutedEventArgs args) =>
         SetOutputPreference(ExclusiveCheck.IsChecked == true);
@@ -151,10 +201,31 @@ public sealed partial class MainWindow
         SignalFallback.Message = path.Fallback ?? "";
         SignalFallback.IsOpen = path.Fallback is not null;
         SignalSteps.ItemsSource = path.Steps;
-        PlayerOutputMode.Text = path.OutputLabel;
-        ToolTipService.SetToolTip(PlayerSignalButton, $"Đường tín hiệu · {path.Title}");
+        PlayerOutputMode.Text = path.ChipLabel;
+        SignalGoodIcon.Visibility = path.Status == AudioSignalStatus.MatchingPcm ? Visibility.Visible : Visibility.Collapsed;
+        SignalDspIcon.Visibility = path.Status == AudioSignalStatus.Dsp ? Visibility.Visible : Visibility.Collapsed;
+        SignalWarningIcon.Visibility = path.Status is AudioSignalStatus.Resampled or AudioSignalStatus.Suspended ? Visibility.Visible : Visibility.Collapsed;
+        SignalNeutralIcon.Visibility = SignalGoodIcon.Visibility == Visibility.Visible || SignalDspIcon.Visibility == Visibility.Visible ||
+            SignalWarningIcon.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        ToolTipService.SetToolTip(PlayerSignalButton, $"{path.ChipLabel} · {path.Detail}");
         AutomationProperties.SetName(PlayerSignalButton, $"Xem đường tín hiệu âm thanh · {path.Title}");
         FormatDetails.Text = string.Join('\n', path.Steps.Select(step => $"{step.Title} · {step.Detail}"));
+
+        string deviceName = state.track?.OutputDeviceName ?? "Thiết bị mặc định của Windows";
+        SidebarDeviceName.Text = deviceName;
+        AudioCardDeviceName.Text = deviceName;
+        SidebarOutputMode.Text = state.track is not null
+            ? $"{path.ChipLabel} · {state.track.Source.BitsPerSample}/{state.track.Source.SampleRate / 1000d:0.#}"
+            : path.ChipLabel;
+        AudioCardSignalStatus.Text = $"{path.Title} · {path.Detail}";
+        string dotBrushKey = path.Status switch
+        {
+            AudioSignalStatus.MatchingPcm => "AureliaSignalGoodBrush",
+            AudioSignalStatus.Dsp => "AureliaSignalDspBrush",
+            AudioSignalStatus.Resampled or AudioSignalStatus.Suspended => "AureliaSignalWarningBrush",
+            _ => "AureliaMutedBrush"
+        };
+        SidebarSignalDot.Fill = GetThemeBrush(dotBrushKey);
     }
 
     private async void AudioOutputClicked(object sender, RoutedEventArgs args)

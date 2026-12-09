@@ -25,9 +25,11 @@ public sealed partial class MainWindow
 
     private sealed class LyricsDisplayLine(LrcLine line) : INotifyPropertyChanged
     {
+        private TimeSpan _wordPosition = TimeSpan.MinValue;
         public event PropertyChangedEventHandler? PropertyChanged;
         public LrcLine Line { get; } = line;
         public string Text => Line.Text;
+        public KaraokeFrame Frame => new(Line, _wordPosition);
         public Visibility Current { get; private set; } = Visibility.Collapsed;
         public Visibility Other => Current == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
@@ -36,6 +38,15 @@ public sealed partial class MainWindow
             Current = current ? Visibility.Visible : Visibility.Collapsed;
             PropertyChanged?.Invoke(this, new(nameof(Current)));
             PropertyChanged?.Invoke(this, new(nameof(Other)));
+        }
+
+        public void SetWordPosition(TimeSpan position)
+        {
+            if (Line.Words.Any(word => word.StateAt(position) != word.StateAt(_wordPosition)))
+            {
+                _wordPosition = position;
+                PropertyChanged?.Invoke(this, new(nameof(Frame)));
+            }
         }
     }
 
@@ -85,7 +96,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task LoadLyricsAsync(LyricsTrack track, TimeSpan duration, CancellationTokenSource cancellation)
+    private async Task LoadLyricsAsync(LyricsTrack track, TimeSpan duration, CancellationTokenSource cancellation, bool retryOnline = false)
     {
         CancellationToken token = cancellation.Token;
         try
@@ -111,7 +122,7 @@ public sealed partial class MainWindow
                 }
 
                 string revision = track.Revision();
-                return ((LrcLyrics?)null, saved.Offset, metadata, revision, _lyricsStore.ReadOnline(track.Key, revision));
+                return ((LrcLyrics?)null, saved.Offset, metadata, revision, retryOnline ? null : _lyricsStore.ReadOnline(track.Key, revision));
             }, token);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentLyricsTrack(track))
@@ -146,7 +157,7 @@ public sealed partial class MainWindow
             }
 
             SetLyrics(null, offset, "Đang tìm lời từ LRCLIB…");
-            OnlineLyrics? online = await FindOnlineLyricsAsync(track, metadata.Query, duration, token);
+            OnlineLyrics? online = await FindOnlineLyricsAsync(track, metadata.Query, duration, token, retryOnline);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentLyricsTrack(track))
             {
@@ -265,6 +276,18 @@ public sealed partial class MainWindow
         }
     }
 
+    private async void FindLyricsClicked(object sender, RoutedEventArgs args)
+    {
+        if (!CanEditLyrics || _visibleLyricsTrack is not { } track || _player.Track is not { } playing) return;
+        _lyricsLookupCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _lyricsLookupCancellation = cancellation;
+        _lyricsLoading = true;
+        ShowLyricsStatus("Đang tìm lời từ LRCLIB…");
+        UpdateLyricsControls();
+        await LoadLyricsAsync(track, playing.Duration, cancellation, retryOnline: true);
+    }
+
     private async void LyricsLineClicked(object sender, ItemClickEventArgs args)
     {
         if (!CanEditLyrics || _lyrics is not { } lyrics || args.ClickedItem is not LyricsDisplayLine row)
@@ -320,6 +343,7 @@ public sealed partial class MainWindow
     private void SetLyrics(LrcLyrics? lyrics, int offset, string status, string? plain = null)
     {
         _lyrics = lyrics;
+        NowWordSync.Visibility = lyrics?.HasWordTiming == true ? Visibility.Visible : Visibility.Collapsed;
         _lyricsOffset = offset;
         _activeLyricsLine = -1;
         _lyricsRows = lyrics?.Lines.Select(line => new LyricsDisplayLine(line)).ToArray() ?? [];
@@ -327,10 +351,11 @@ public sealed partial class MainWindow
         LyricsLines.SelectedIndex = -1;
         LyricsLines.Visibility = lyrics is null ? Visibility.Collapsed : Visibility.Visible;
         LyricsTiming.Visibility = LyricsLines.Visibility;
+        UpdateNowLyricsOptions();
         PlainLyrics.Text = plain ?? "";
         PlainLyricsPanel.Visibility = string.IsNullOrWhiteSpace(plain) ? Visibility.Collapsed : Visibility.Visible;
         LyricsAutoScroll.IsEnabled = lyrics is not null;
-        ShowLyricsStatus(status);
+        ShowLyricsStatus(lyrics?.HasWordTiming == true ? status.Replace("Lời đồng bộ", "Đồng bộ từng từ", StringComparison.Ordinal) : status);
         UpdateLyricsOffsetLabel();
         UpdateLyricsControls();
         UpdatePosition();
@@ -361,6 +386,10 @@ public sealed partial class MainWindow
         }
 
         int active = lyrics.FindActiveLine(position, _lyricsOffset);
+        if (active >= 0 && lyrics.HasWordTiming)
+        {
+            _lyricsRows[active].SetWordPosition(lyrics.GetTimingPosition(position, _lyricsOffset));
+        }
         if (active != _activeLyricsLine || LyricsLines.SelectedIndex != active)
         {
             bool changed = active != _activeLyricsLine;
@@ -385,8 +414,7 @@ public sealed partial class MainWindow
 
     private void ScrollToActiveLyricsLine(bool animate = true)
     {
-        if (_activeLyricsLine < 0 || !LyricsAutoScroll.IsChecked ||
-            NowPlayingSection.Visibility != Visibility.Visible || NowTabs.SelectedItem != NowLyricsTab)
+        if (_activeLyricsLine < 0 || !LyricsAutoScroll.IsChecked || !LyricsPaneVisible)
         {
             return;
         }
@@ -424,6 +452,10 @@ public sealed partial class MainWindow
     {
         bool ready = CanEditLyrics;
         ChooseLyricsButton.IsEnabled = ready;
+        LyricsEmptyActions.Visibility = _visibleLyricsTrack is not null && !_lyricsLoading && _lyrics is null &&
+            PlainLyricsPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        AddLyricsInline.IsEnabled = ready;
+        FindLyricsInline.IsEnabled = ready;
         LyricsLines.IsItemClickEnabled = ready;
         AdvanceLyricsButton.IsEnabled = ready && _lyricsOffset < MaxOffset;
         DelayLyricsButton.IsEnabled = ready && _lyricsOffset > -MaxOffset;

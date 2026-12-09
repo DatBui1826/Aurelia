@@ -51,6 +51,11 @@ public sealed partial class MainWindow
             if (!_closing)
             {
                 UpdateDriveControls();
+                UpdatePlaylistControls();
+                if (PlaylistSection.Visibility == Visibility.Visible && BrowsingGenres)
+                {
+                    _ = ReadCachedGenresAsync();
+                }
             }
         }
         if (startupFolders.Count > 0)
@@ -115,6 +120,31 @@ public sealed partial class MainWindow
 
     private async void PlayDriveClicked(object sender, RoutedEventArgs args) => await PlaySelectedDriveAsync();
 
+    private async void DownloadDriveClicked(object sender, RoutedEventArgs args)
+    {
+        if (!DownloadDriveButton.IsEnabled || SelectedDriveTrack is not { } track) return;
+        string? folder = _localFolderPath ?? await LoadLocalFolderAsync(choose: true);
+        if (folder is null || _closing || !DownloadDriveButton.IsEnabled) return;
+
+        string? saved = null;
+        await RunDriveAsync($"Đang tải {track.Name} về thư mục trên máy…", async (_, cancellationToken) =>
+        {
+            var playback = new DrivePlayback(_drive, _library, _cache);
+            var progress = CreateDriveProgress(cancellationToken);
+            saved = await Task.Run(() => playback.DownloadToFolderAsync(track, folder, progress, cancellationToken), cancellationToken);
+            ShowDriveStatus(InfoBarSeverity.Success, $"Đã lưu {Path.GetFileName(saved)} vào thư mục trên máy.");
+        }, allowPlaybackControls: true);
+
+        if (saved is null || _closing) return;
+        var download = new LocalFolderTrack(saved, Path.GetFileName(saved));
+        var tracks = LocalMusicFolder.Sort(_localFolderTracks.Where(item =>
+            !string.Equals(item.Path, saved, StringComparison.OrdinalIgnoreCase)).Append(download));
+        SetLocalFolder(folder, tracks);
+        LibraryTabs.SelectedItem = LibraryOnDevice;
+        ShowSection(LibrarySection);
+        await PlayLocalFolderTrackAsync(new LocalFolderQueue(_localFolderName, tracks, Array.IndexOf(tracks, download)));
+    }
+
     private async Task PlaySelectedDriveAsync(bool allowQueue = true)
     {
         if (!PlayDriveButton.IsEnabled || SelectedDriveTrack is not { } selected)
@@ -122,21 +152,35 @@ public sealed partial class MainWindow
             return;
         }
 
-        var queue = allowQueue && DriveQueueCheck.IsChecked == true
-            ? new DrivePlaybackQueue(DriveTracks.Items.OfType<DriveLibraryEntry>().Select(row => row.Track), selected) : null;
+        var queue = new DrivePlaybackQueue(DriveTracks.Items.OfType<DriveLibraryEntry>().Select(row => row.Track), selected)
+        {
+            AutoAdvance = allowQueue && DriveQueueCheck.IsChecked == true
+        };
+        await PlayWithDriveQueueAsync(selected, queue);
+    }
+
+    private async Task PlayWithDriveQueueAsync(DriveTrack selected, DrivePlaybackQueue queue)
+    {
         _driveQueue = null;
         if (await PlayDriveTrackAsync(selected))
         {
+            queue.SetShuffle(_shufflePlayback);
             _driveQueue = queue;
         }
+        if (!_closing) RefreshPlayerQueue();
     }
 
-    private void DriveQueueUnchecked(object sender, RoutedEventArgs args) => _driveQueue = null;
-
-    private async Task AdvanceDriveQueueAsync(PlaybackSnapshot snapshot)
+    private void DriveQueuePreferenceChanged(object sender, RoutedEventArgs args)
     {
-        if (_driveCancellation is not null || _libraryLoading || _player.OutputDeviceId is not { } output ||
-            _driveQueue?.TakeNext(snapshot) is not { } next)
+        if (_driveQueue is { PlaylistName: null } queue) queue.AutoAdvance = DriveQueueCheck.IsChecked == true;
+    }
+
+    private async Task MoveDriveQueueAsync(bool previous, PlaybackSnapshot? completion)
+    {
+        bool automatic = completion is not null;
+        string? output = automatic ? _player.OutputDeviceId : null;
+        if (_libraryLoading || _driveQueue is not { } queue || (automatic && (!queue.AutoAdvance || output is null)) ||
+            queue.Peek(previous) is not { } next)
         {
             return;
         }
@@ -144,6 +188,7 @@ public sealed partial class MainWindow
         if (_driveLibrary.Find(next.Id) is not { } row)
         {
             _driveQueue = null;
+            RefreshPlayerQueue();
             return;
         }
 
@@ -151,10 +196,16 @@ public sealed partial class MainWindow
         {
             DriveTracks.SelectedItem = row;
         }
-        if (!await PlayDriveTrackAsync(row.Track, output))
+        if (await PlayDriveTrackAsync(row.Track, output))
+        {
+            if (completion is { } snapshot) queue.TakeNext(snapshot);
+            else queue.Move(previous);
+        }
+        else if (automatic)
         {
             _driveQueue = null;
         }
+        if (!_closing) RefreshPlayerQueue();
     }
 
     private async Task<bool> PlayDriveTrackAsync(DriveTrack selected, string? automaticOutput = null)
@@ -183,7 +234,7 @@ public sealed partial class MainWindow
                 cancellationToken.ThrowIfCancellationRequested();
                 _loadingDriveTrack = null;
                 UpdateDriveControls();
-                if (track != selected || _driveLibrary.Find(track.Id) is not { Format: not null } known || tags != known.Tags)
+                if (track != selected || _driveLibrary.Find(track.Id) is not { Format: not null, GenresIndexed: true } known || tags != known.Tags)
                 {
                     await RefreshLibraryAsync(track);
                 }
@@ -200,6 +251,7 @@ public sealed partial class MainWindow
                     string path = cached.Path;
                     bool outputSuspended = _player.IsOutputSuspended;
                     _player.Open(path);
+                    _localQueue = null;
                     _playingCacheFile?.Dispose();
                     _playingCacheFile = cached;
                     cached = null;
@@ -208,16 +260,7 @@ public sealed partial class MainWindow
                     _openedLyricsTrack = LyricsTrack.ForDriveFile(lyricsKey, path, track.Name, track.Revision, prefetch, offline);
                     prefetch = null;
                     cancellationToken.ThrowIfCancellationRequested();
-                    var pendingOutput = Volatile.Read(ref _pendingOutputChange);
-                    if (automaticOutput is not null && (outputSuspended || _player.IsOutputDifferentFrom(automaticOutput) ||
-                        pendingOutput is not null && _player.IsOutputDifferentFrom(pendingOutput.DeviceId)))
-                    {
-                        _player.SuspendOutput();
-                    }
-                    else
-                    {
-                        _player.SetPlaying(true);
-                    }
+                    StartOpenedPlayback(automaticOutput, outputSuspended);
                     opened = true;
                 }, cancellationToken), propagateError: true);
                 if (!opened)
@@ -394,6 +437,7 @@ public sealed partial class MainWindow
                     { HResult: unchecked((int)0x8889000A) } =>
                         "Đầu ra âm thanh đang được ứng dụng khác sử dụng. Hãy giải phóng thiết bị rồi phát lại.",
                     IOException => "Không đọc hoặc ghi được file trên máy. Hãy kiểm tra dung lượng ổ đĩa rồi thử lại.",
+                    UnauthorizedAccessException => "Không có quyền ghi vào thư mục trên máy. Hãy chọn thư mục khác.",
                     _ => $"Không thể hoàn tất thao tác Google Drive. (0x{exception.HResult:X8})"
                 };
                 ShowDriveStatus(InfoBarSeverity.Error, message);
@@ -416,7 +460,7 @@ public sealed partial class MainWindow
 
     private void UpdateDriveControls()
     {
-        if (DisconnectDriveButton is null)
+        if (DisconnectDriveButton is null || DownloadDriveButton is null || ChooseLocalFolderButton is null)
         {
             return;
         }
@@ -425,6 +469,8 @@ public sealed partial class MainWindow
         DriveButton.IsEnabled = ready;
         RefreshDriveFoldersButton.IsEnabled = ready && _driveConnected;
         PlayDriveButton.IsEnabled = ready && SelectedDriveTrack is not null;
+        DownloadDriveButton.IsEnabled = ready && _localFolderScan is null && SelectedDriveTrack is not null;
+        ChooseLocalFolderButton.IsEnabled = !_closing && _localFolderScan is null && _driveCancellation is null;
         DriveOfflineButton.Content = _selectedTrackPinned == true ? "Bỏ giữ ngoại tuyến" : "Giữ ngoại tuyến";
         DriveOfflineButton.IsEnabled = ready && _selectedTrackPinned.HasValue;
         DriveSearchBox.IsEnabled = !_closing && !_libraryLoading && _driveLibrary.Count > 0;

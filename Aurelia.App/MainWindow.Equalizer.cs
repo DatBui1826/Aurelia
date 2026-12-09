@@ -94,6 +94,26 @@ public sealed partial class MainWindow
         }, propagateError);
     }
 
+    private void UpdateAudioEqPreview()
+    {
+        if (AudioEqPreviewGraph is null) return;
+        EqChoice current = _eqSelection.Current;
+        var eq = current.Enabled ? current.Active : current.Settings;
+        if (eq is null)
+        {
+            AudioEqPreviewGraph.ShowResponse(null, [], 0, -1);
+            AudioCardEqStatus.Text = "PEQ đang tắt (Bypass) · Mở bộ chỉnh để tùy biến dải hoặc nạp AutoEq tai nghe.";
+            return;
+        }
+        int rate = _player.Track?.Decoded.SampleRate ?? 48_000;
+        var response = new ParametricEqualizer(0, eq.Bands).MeasureResponse(rate);
+        AudioEqPreviewGraph.ShowResponse(response, eq.Bands, eq.PreampDb, -1);
+        string sourceLabel = current.Source is { } hp ? $" · {hp.Model}" : "";
+        AudioCardEqStatus.Text = current.Enabled
+            ? $"PEQ đang bật · {eq.Bands.Count} dải · Preamp {eq.PreampDb:0.#} dB{sourceLabel}"
+            : $"PEQ đang tạm tắt (Bypass) · Đã nạp {eq.Bands.Count} dải{sourceLabel}";
+    }
+
     private void EnsureEqCommandAvailable()
     {
         if (_busy || _closing)

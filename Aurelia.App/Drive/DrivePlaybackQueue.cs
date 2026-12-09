@@ -2,19 +2,28 @@ using Aurelia.Audio;
 
 namespace Aurelia.App.Drive;
 
-internal sealed class DrivePlaybackQueue(IEnumerable<DriveTrack> library, DriveTrack selected)
+internal sealed class DrivePlaybackQueue : PlaybackQueue<DriveTrack>
 {
-    public string AccountId { get; } = selected.AccountId;
+    public DrivePlaybackQueue(IEnumerable<DriveTrack> library, DriveTrack selected, string? playlistName = null)
+        : this(library.Where(track => playlistName is not null || track.AccountId == selected.AccountId).ToArray(), selected, playlistName)
+    {
+    }
 
-    private readonly Queue<DriveTrack> _remaining = new(library
-        .Where(track => track.AccountId == selected.AccountId)
-        .SkipWhile(track => track.FileId != selected.FileId)
-        .Skip(1));
+    private DrivePlaybackQueue(DriveTrack[] tracks, DriveTrack selected, string? playlistName)
+        : base(tracks, Array.FindIndex(tracks, track => track.Id == selected.Id))
+    {
+        AccountId = selected.AccountId;
+        PlaylistName = playlistName;
+    }
 
-    public int RemainingCount => _remaining.Count;
+    public string AccountId { get; }
+    public string? PlaylistName { get; }
+    public bool AutoAdvance { get; set; } = true;
 
-    public DriveTrack[] GetUpcoming() => _remaining.ToArray();
-
-    public DriveTrack? TakeNext(PlaybackSnapshot snapshot) =>
-        snapshot.ReachedEnd && _remaining.TryDequeue(out var next) ? next : null;
+    public DriveTrack? TakeNext(PlaybackSnapshot snapshot)
+    {
+        if (!AutoAdvance || !snapshot.ReachedEnd || Peek(previous: false) is not { } next) return null;
+        Move(previous: false);
+        return next;
+    }
 }

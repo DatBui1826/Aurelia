@@ -30,6 +30,7 @@ public sealed partial class MainWindow
             SetPinnedDriveTracks(pinned);
         }
         ApplyDriveLibraryFilter(select?.Id, refreshChoices: true);
+        RefreshPlaylistLibrary();
     }
 
     private IReadOnlySet<DriveTrackId>? ReadPinnedDriveTracks()
@@ -150,11 +151,12 @@ public sealed partial class MainWindow
     private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshChoices = false, bool selectFirst = false)
     {
         if (_closing || _applyingDriveFilter || DriveSearchBox is null || DriveAlbumFilterBox is null ||
-            DriveFolderFilterBox is null || LibraryFilterBox is null || DriveTracks is null || LibraryCards is null)
+            DriveFolderFilterBox is null || LibraryFilterBox is null || DriveTracks is null || LibraryCards is null || LocalFolderPanel is null)
         {
             return;
         }
 
+        var recentState = CaptureRecentShelf();
         DriveTrackId? previousId = selectFirst ? null : SelectedDriveTrack?.Id;
         bool onlyPinned = ReferenceEquals(LibraryFilterBox.SelectedItem, LibraryOfflineOption);
         string query = DriveSearchBox.Text;
@@ -213,6 +215,7 @@ public sealed partial class MainWindow
         {
             _applyingDriveFilter = false;
         }
+        RestoreRecentShelf(recentState);
         _ = RefreshOfflinePinAsync();
     }
 }

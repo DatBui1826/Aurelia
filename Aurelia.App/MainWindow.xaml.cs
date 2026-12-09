@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Aurelia.Audio;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -7,7 +8,10 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 
 namespace Aurelia.App;
 
@@ -19,14 +23,23 @@ public sealed partial class MainWindow : Window
     private bool _busy;
     private bool _closing;
     private bool _updatingTimeline;
+    private bool _showRemainingTime;
+    private DateTimeOffset? _sleepDeadline;
+    private bool _sleepAtTrackEnd;
     private Exception? _lastPlaybackError;
 
     public MainWindow()
     {
         InitializeComponent();
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1040, 680));
-        ApplyTheme(ElementTheme.Default);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1080, 700));
+        ConfigureGlassBackdrop();
+        ConfigureTitleBar();
+        InitializeSmtc();
+        LoadSessionPreferences();
+        RefreshAudioDeviceList();
+        UpdateActiveNavSection(LibrarySection);
         UpdateSignalPath(null);
+        UpdateAudioEqPreview();
         UpdateOutputModeControls(ready: true);
 
         _displayTimer = DispatcherQueue.CreateTimer();
@@ -40,7 +53,220 @@ public sealed partial class MainWindow : Window
         _seekTimer.Tick += async (_, _) => await SeekAsync();
         StartWatchingAudioOutput();
         Closed += OnClosed;
+        Shell.Loaded += RestoreLocalFolder;
         _ = InitializeDriveAsync();
+        _ = LoadFavoritesAsync();
+    }
+
+    private void ConfigureTitleBar()
+    {
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(ShellHeader);
+        AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+    }
+
+    private void ConfigureGlassBackdrop()
+    {
+        if (DesktopAcrylicController.IsSupported())
+        {
+            SystemBackdrop = new DesktopAcrylicBackdrop();
+        }
+        else if (MicaController.IsSupported())
+        {
+            SystemBackdrop = new MicaBackdrop();
+        }
+    }
+
+    private Brush GetThemeBrush(string key)
+    {
+        string themeKey = Shell.ActualTheme == ElementTheme.Light ? "Light" : "Dark";
+        if (Application.Current.Resources.ThemeDictionaries.TryGetValue(themeKey, out object? dictObj) &&
+            dictObj is ResourceDictionary dict && dict.TryGetValue(key, out object? value) && value is Brush themed)
+        {
+            return themed;
+        }
+        return (Brush)Application.Current.Resources[key];
+    }
+
+    private void UpdateActiveNavSection(FrameworkElement activeSection)
+    {
+        if (SectionLinks is null) return;
+        foreach (Button link in SectionLinks.Children.OfType<Button>())
+        {
+            bool active = ReferenceEquals(link.Tag, activeSection);
+            if (active)
+            {
+                link.Background = GetThemeBrush("AureliaNavActiveBrush");
+                link.BorderBrush = GetThemeBrush("AureliaAccentBrush");
+                link.BorderThickness = new Thickness(3, 0, 0, 0);
+            }
+            else
+            {
+                link.ClearValue(Control.BackgroundProperty);
+                link.ClearValue(Control.BorderBrushProperty);
+                link.BorderThickness = new Thickness(0);
+            }
+        }
+    }
+
+    private void ToggleMiniPlayerClicked(object sender, RoutedEventArgs args)
+    {
+        bool isCompact = AppWindow.Presenter.Kind == AppWindowPresenterKind.CompactOverlay;
+        if (isCompact)
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+            MiniPlayerIcon.Glyph = "\uEE49";
+            ToolTipService.SetToolTip(MiniPlayerButton, "Mini Player luôn nổi trên cùng");
+        }
+        else
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.CompactOverlay);
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(430, 220));
+            MiniPlayerIcon.Glyph = "\uEE47";
+            ToolTipService.SetToolTip(MiniPlayerButton, "Thoát Mini Player");
+        }
+    }
+
+    private void SleepTimerSelected(object sender, RoutedEventArgs args)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string tag }) return;
+        if (tag == "track")
+        {
+            _sleepDeadline = null;
+            _sleepAtTrackEnd = true;
+        }
+        else if (int.TryParse(tag, out int minutes) && minutes > 0)
+        {
+            _sleepAtTrackEnd = false;
+            _sleepDeadline = DateTimeOffset.UtcNow.AddMinutes(minutes);
+        }
+        else
+        {
+            _sleepAtTrackEnd = false;
+            _sleepDeadline = null;
+        }
+        UpdateSleepTimerDisplay();
+    }
+
+    private void UpdateSleepTimerDisplay()
+    {
+        if (_sleepAtTrackEnd)
+        {
+            SleepTimerLabel.Text = "Hết bài";
+            SleepTimerLabel.Visibility = Visibility.Visible;
+            return;
+        }
+        if (_sleepDeadline is { } deadline)
+        {
+            var remaining = deadline - DateTimeOffset.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                _sleepDeadline = null;
+                SleepTimerLabel.Text = "";
+                SleepTimerLabel.Visibility = Visibility.Collapsed;
+                if (PlayButton.IsEnabled && PlaybackIcon.Symbol == Symbol.Pause)
+                {
+                    PlayClicked(PlayButton, new RoutedEventArgs());
+                }
+                return;
+            }
+            SleepTimerLabel.Text = FormatTime(remaining);
+            SleepTimerLabel.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SleepTimerLabel.Text = "";
+            SleepTimerLabel.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ToggleRemainingTimeClicked(object sender, RoutedEventArgs args)
+    {
+        _showRemainingTime = !_showRemainingTime;
+        UpdateDurationText(_player.Track?.Duration ?? TimeSpan.Zero, TimeSpan.FromSeconds(Timeline.Value));
+    }
+
+    private void UpdateDurationText(TimeSpan total, TimeSpan position)
+    {
+        if (_showRemainingTime && total > TimeSpan.Zero)
+        {
+            var remaining = total > position ? total - position : TimeSpan.Zero;
+            Duration.Text = "-" + FormatTime(remaining);
+        }
+        else
+        {
+            Duration.Text = FormatTime(total);
+        }
+    }
+
+    private void ShellPreviewKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (_closing || _busy) return;
+        var focused = Shell.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
+        if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox or ComboBox) return;
+
+        switch (args.Key)
+        {
+            case Windows.System.VirtualKey.Space when PlayButton.IsEnabled:
+                args.Handled = true;
+                PlayClicked(PlayButton, new RoutedEventArgs());
+                break;
+            case Windows.System.VirtualKey.M:
+                args.Handled = true;
+                ToggleMuteVolume();
+                break;
+            case Windows.System.VirtualKey.L:
+                args.Handled = true;
+                if (NowPlayingSection.Visibility == Visibility.Visible) DismissNowPlaying();
+                else ShowSection(NowPlayingSection, nowTab: NowLyricsTab);
+                break;
+            case Windows.System.VirtualKey.F when PlayerFavorite.IsEnabled:
+                args.Handled = true;
+                FavoriteClicked(PlayerFavorite, new RoutedEventArgs());
+                break;
+        }
+    }
+
+    private void ShellDragOver(object sender, DragEventArgs args)
+    {
+        if (args.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            args.AcceptedOperation = DataPackageOperation.Copy;
+            args.DragUIOverride.Caption = "Phát nhạc hoặc mở thư mục trong Aurelia";
+            args.DragUIOverride.IsCaptionVisible = true;
+        }
+    }
+
+    private async void ShellDrop(object sender, DragEventArgs args)
+    {
+        if (_busy || _closing || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var items = await args.DataView.GetStorageItemsAsync();
+        if (items.Count == 0 || _closing) return;
+
+        if (items[0] is StorageFolder folder)
+        {
+            ShowSection(LibrarySection);
+            LibraryTabs.SelectedItem = LibraryOnDevice;
+            var tracks = await Task.Run(() =>
+            {
+                var found = LocalMusicFolder.Read(folder.Path);
+                LocalMusicFolder.RememberChoice(LocalFolderChoiceFile, folder.Path);
+                return EnrichLocalTrackTags(found, CancellationToken.None);
+            });
+            if (!_closing) SetLocalFolder(folder.Path, tracks);
+            return;
+        }
+
+        var audioFile = items.OfType<StorageFile>().FirstOrDefault(f =>
+            LocalPlayer.IsSupportedExtension(Path.GetExtension(f.Path)));
+        if (audioFile is not null)
+        {
+            string path = audioFile.Path;
+            _driveNoticeForPlayback = false;
+            UpdateNowDriveStatus();
+            await RunCommandAsync(() => Task.Run(() => OpenLocalPlayback(path)));
+        }
     }
 
     private void ThemeClicked(object sender, RoutedEventArgs args)
@@ -52,6 +278,7 @@ public sealed partial class MainWindow : Window
             _ => ElementTheme.Default,
         };
         ApplyTheme(theme);
+        SaveSessionState();
     }
 
     private void ApplyTheme(ElementTheme theme)
@@ -63,13 +290,14 @@ public sealed partial class MainWindow : Window
             ElementTheme.Dark => TitleBarTheme.Dark,
             _ => TitleBarTheme.UseDefaultAppMode,
         };
+        UpdateActiveNavSection(_nowReturnSection ?? LibrarySection);
     }
 
     private void ShellSizeChanged(object sender, SizeChangedEventArgs args)
     {
         if (Shell.XamlRoot is { } root && AppWindow.Presenter is OverlappedPresenter presenter)
         {
-            int minimumWidth = (int)Math.Ceiling(390 * root.RasterizationScale);
+            int minimumWidth = (int)Math.Ceiling(360 * root.RasterizationScale);
             int minimumHeight = (int)Math.Ceiling(350 * root.RasterizationScale);
             if (presenter.PreferredMinimumWidth != minimumWidth || presenter.PreferredMinimumHeight != minimumHeight)
             {
@@ -80,9 +308,25 @@ public sealed partial class MainWindow : Window
 
         double width = args.NewSize.Width;
         bool wide = width >= 720;
+        bool compact = width <= 470;
+        bool stackedPlayer = !wide && !compact;
+        Grid.SetRow(GlobalSearch, wide ? 0 : 1);
+        Grid.SetColumn(GlobalSearch, wide ? 1 : 0);
+        Grid.SetColumnSpan(GlobalSearch, wide ? 1 : 4);
+        ShellHeader.RowSpacing = wide ? 0 : 7;
+        ShellHeader.ColumnSpacing = compact ? 5 : 8;
+        ShellHeader.Padding = compact ? new Thickness(10, 8, 146, 8) : new Thickness(16, 10, 152, 10);
+        SidebarOutputCard.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumnSpan(NavigationRail, wide ? 1 : 2);
         Grid.SetRowSpan(NavigationRail, wide ? 2 : 1);
         SectionLinks.Orientation = wide ? Orientation.Vertical : Orientation.Horizontal;
+        SectionLinks.Spacing = compact ? 2 : 4;
+        SectionLinks.Padding = width < 520 ? new Thickness(4, 6, 4, 6) : new Thickness(10, 6, 10, 6);
+        foreach (Button link in SectionLinks.Children.OfType<Button>())
+        {
+            link.Padding = compact ? new Thickness(4, 4, 4, 4) :
+                width < 520 ? new Thickness(6, 4, 6, 4) : new Thickness(12, 5, 12, 5);
+        }
         Grid.SetColumn(SectionContent, wide ? 1 : 0);
         Grid.SetColumnSpan(SectionContent, wide ? 1 : 2);
         Grid.SetRow(SectionContent, wide ? 0 : 1);
@@ -92,17 +336,29 @@ public sealed partial class MainWindow : Window
         DriveAccountActions.Orientation = actions;
         EqActions.Orientation = actions;
 
-        PlayerBar.ColumnDefinitions[0].Width = wide ? new GridLength(220) : GridLength.Auto;
-        PlayerBar.ColumnDefinitions[2].Width = wide ? new GridLength(220) : GridLength.Auto;
+        PlayerBar.ColumnDefinitions[0].Width = wide ? new GridLength(200) : GridLength.Auto;
+        PlayerBar.ColumnDefinitions[2].Width = GridLength.Auto;
         Grid.SetColumnSpan(PlayerTrack, wide ? 1 : 2);
         Grid.SetRowSpan(PlayerTrack, wide ? 2 : 1);
-        Grid.SetColumn(PlayButton, wide ? 1 : 2);
-        PlayButton.HorizontalAlignment = wide ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        PlayerTrack.Padding = wide ? new Thickness(0, 0, 39, 0) : new Thickness(0);
+        PlayerFavorite.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRowSpan(PlayerFavorite, wide ? 2 : 1);
+        Grid.SetColumn(PlayerTransport, wide ? 1 : compact ? 2 : 0);
+        Grid.SetColumnSpan(PlayerTransport, stackedPlayer ? 4 : 1);
+        Grid.SetRow(PlayerTransport, stackedPlayer ? 1 : 0);
+        PlayerShuffle.Visibility = PlayerPrevious.Visibility = PlayerNext.Visibility = PlayerRepeat.Visibility =
+            compact ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetColumnSpan(PlayerTimeline, wide ? 1 : 4);
         Grid.SetColumn(PlayerTimeline, wide ? 1 : 0);
+        Grid.SetRow(PlayerTimeline, stackedPlayer ? 2 : 1);
         Grid.SetColumn(PlayerShortcuts, wide ? 2 : 3);
         Grid.SetRowSpan(PlayerShortcuts, wide ? 2 : 1);
-        PlayerOutputMode.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        PlayerOutputMode.Visibility = width > 900 ? Visibility.Visible : Visibility.Collapsed;
+        PlayerShortcuts.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        CompactPlayerMore.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        if (!compact) CompactPlayerFlyout.Hide();
+        UpdatePlayerFormatDisplay(width);
+        UpdateLyricsPlacement();
     }
 
     private void ShowSectionClicked(object sender, RoutedEventArgs args)
@@ -125,6 +381,7 @@ public sealed partial class MainWindow : Window
         ShellHeader.Visibility = NavigationRail.Visibility;
         SectionContent.Visibility = NavigationRail.Visibility;
         NowPlayingSection.Visibility = nowPlaying ? Visibility.Visible : Visibility.Collapsed;
+        SetTitleBar(nowPlaying ? NowPlayingTopBar : ShellHeader);
         UpdateNowDriveStatus();
         if (nowPlaying)
         {
@@ -143,12 +400,18 @@ public sealed partial class MainWindow : Window
         else
         {
             _nowReturnSection = section;
+            UpdateActiveNavSection(section);
             LibrarySection.Visibility = section == LibrarySection ? Visibility.Visible : Visibility.Collapsed;
+            PlaylistSection.Visibility = section == PlaylistSection ? Visibility.Visible : Visibility.Collapsed;
             ExploreSection.Visibility = section == ExploreSection ? Visibility.Visible : Visibility.Collapsed;
             MainScroll.Visibility = section == AudioSection ? Visibility.Visible : Visibility.Collapsed;
             if (section == ExploreSection)
             {
                 _ = EnsureExploreAsync();
+            }
+            else if (section == PlaylistSection)
+            {
+                _ = OpenPlaylistsAsync();
             }
             else if (section == AudioSection)
             {
@@ -160,15 +423,19 @@ public sealed partial class MainWindow : Window
         {
             firstControl.Focus(FocusState.Keyboard);
         }
+        UpdateLyricsPlacement();
     }
 
     private async void OpenClicked(object sender, RoutedEventArgs args)
     {
+        SourcesFlyout.Hide();
         await RunCommandAsync(async () =>
         {
             var picker = new FileOpenPicker(AppWindow.Id);
-            picker.FileTypeFilter.Add(".flac");
-            picker.FileTypeFilter.Add(".wav");
+            foreach (string ext in LocalPlayer.SupportedExtensions)
+            {
+                picker.FileTypeFilter.Add(ext);
+            }
             var file = await picker.PickSingleFileAsync();
             if (file is null || _closing)
             {
@@ -182,13 +449,15 @@ public sealed partial class MainWindow : Window
         });
     }
 
-    private void OpenLocalPlayback(string path, ExploreCard? sample = null)
+    private void OpenLocalPlayback(string path, ExploreCard? sample = null, string? automaticOutput = null)
     {
+        bool outputSuspended = _player.IsOutputSuspended;
         _player.Open(path);
+        _localQueue = null;
         ReleaseDriveFile();
         _playingExploreSample = sample;
         _openedLyricsTrack = sample is null ? LyricsTrack.ForLocalFile(path) : null;
-        _player.SetPlaying(true);
+        StartOpenedPlayback(automaticOutput, outputSuspended);
     }
 
     private async void PlayClicked(object sender, RoutedEventArgs args)
@@ -282,15 +551,17 @@ public sealed partial class MainWindow : Window
         TrackDetails? track = _player.Track;
         TrackTitle.Text = _playingExploreSample?.Title ?? _playingDriveName ?? track?.FileName ?? "Chưa chọn bài hát";
         AutomationProperties.SetName(PlayerTrack, $"Mở Đang phát · {TrackTitle.Text}");
-        TrackSource.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
-        Duration.Text = FormatTime(track?.Duration ?? TimeSpan.Zero);
+        UpdateDurationText(track?.Duration ?? TimeSpan.Zero, TimeSpan.Zero);
         FormatDetails.Visibility = track is null ? Visibility.Collapsed : Visibility.Visible;
         AudioOutputStatus.Visibility = _player.IsOutputSuspended ? Visibility.Visible : Visibility.Collapsed;
         if (track is not null)
         {
             TrackSource.Text = _playingExploreSample is { } sample ? $"{sample.Artist} · Nghe thử 30 giây" :
                 $"{track.Source.Encoding} · {track.Source.BitsPerSample} bit / {track.Source.SampleRate / 1000d:0.###} kHz";
+            PlayerSourceMode.Text = $"{track.Source.Encoding} {track.Source.BitsPerSample}/{track.Source.SampleRate / 1000d:0.###}";
+            ToolTipService.SetToolTip(PlayerSourceSignal, TrackSource.Text);
         }
+        UpdatePlayerFormatDisplay(Shell.ActualWidth);
         UpdateSignalPath(track);
         _eqDialog?.RefreshTrackFormat();
 
@@ -299,7 +570,10 @@ public sealed partial class MainWindow : Window
         _updatingTimeline = false;
         LyricsEmpty.Text = _playingExploreSample is null ? "Mở một bài để xem lời bài hát." : "Bản nghe thử này không có lời.";
         RefreshLyricsTrack(track is null ? null : _openedLyricsTrack);
+        UpdateFavoriteButton();
         UpdateNowPlayingTrack(track);
+        UpdateSmtcState(PlaybackIcon.Symbol == Symbol.Pause, track is not null);
+        if (track is not null) _ = UpdateSmtcMetadataAsync(TrackTitle.Text, null, null, null);
         UpdateEnabled();
     }
 
@@ -328,11 +602,17 @@ public sealed partial class MainWindow : Window
                 ToolTipService.SetToolTip(PlayButton, action);
             }
             Elapsed.Text = FormatTime(snapshot.Position);
+            if (_showRemainingTime && _player.Track is { } activeTrack)
+            {
+                UpdateDurationText(activeTrack.Duration, snapshot.Position);
+            }
             _updatingTimeline = true;
             Timeline.Value = snapshot.Position.TotalSeconds;
             _updatingTimeline = false;
             UpdateLyricsPosition(snapshot.Position);
             UpdateNowQueue();
+            UpdateSmtcState(snapshot.IsPlaying, _player.Track is not null);
+            if (_sleepDeadline is not null) UpdateSleepTimerDisplay();
             if (snapshot.Error is not null && snapshot.Error != _lastPlaybackError)
             {
                 _lastPlaybackError = snapshot.Error;
@@ -358,25 +638,40 @@ public sealed partial class MainWindow : Window
         bool ready = !_busy && _driveCancellation is null;
         OpenButton.IsEnabled = ready || (!_busy && _refreshingFoldersOnStartup);
         NowOpenButton.IsEnabled = OpenButton.IsEnabled;
+        LocalFolderFiles.IsItemClickEnabled = ready;
         UpdateOutputModeControls(ready);
         PlayButton.IsEnabled = !_busy && (_driveCancellation is null || _driveAllowsPlaybackControls) && _player.Track is not null;
         Timeline.IsEnabled = PlayButton.IsEnabled;
+        UpdatePlayerTransport();
+        UpdatePlayerVolumeControls(PlayButton.IsEnabled);
         EqConfigureButton.IsEnabled = ready;
         EqToggleButton.IsEnabled = ready && _eqSelection.Current.Settings is not null;
         EqToggleButton.Content = _eqSelection.Current.Enabled ? "Tắt PEQ" : "Bật PEQ";
         EqUndoButton.IsEnabled = ready && _eqSelection.Previous is not null;
+        UpdateAudioEqPreview();
         UpdateDriveControls();
+        UpdatePlaylistControls();
         UpdateLyricsControls();
+    }
+
+    private void UpdatePlayerFormatDisplay(double width)
+    {
+        bool sourceChip = width > 900 && _player.Track is not null;
+        PlayerSourceSignal.Visibility = sourceChip ? Visibility.Visible : Visibility.Collapsed;
+        TrackSource.Visibility = !sourceChip && width > 470 && _player.Track is not null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowError(Exception exception)
     {
+        ErrorNotice.Title = "Không thể phát nhạc";
         ErrorNotice.Message = exception switch
         {
             COMException when _player.IsOutputSuspended =>
                 $"Chưa mở được đầu ra âm thanh. Chọn thiết bị trong Windows rồi bấm Phát lại. (0x{exception.HResult:X8})",
             InvalidDataException or EndOfStreamException =>
                 "File thiếu dữ liệu hoặc sai định dạng. Hãy thử một file FLAC hoặc WAV khác.",
+            FileNotFoundException or DirectoryNotFoundException =>
+                "Không tìm thấy file nhạc. Hãy kiểm tra thư mục hoặc chọn bài khác.",
             _ => $"Hãy kiểm tra file và thiết bị âm thanh rồi thử lại. ({exception.GetType().Name}, 0x{exception.HResult:X8})"
         };
         ErrorNotice.IsOpen = true;
@@ -385,9 +680,13 @@ public sealed partial class MainWindow : Window
 
     private async void OnClosed(object sender, WindowEventArgs args)
     {
+        SaveSessionState();
+        DisposeSmtc();
         _closing = true;
         _driveCancellation?.Cancel();
+        _genreIndexCancellation?.Cancel();
         _lyricsLookupCancellation?.Cancel();
+        _localFolderScan?.Cancel();
         _openedLyricsTrack?.Prefetch?.Dispose();
         _displayTimer.Stop();
         _seekTimer.Stop();

@@ -1,0 +1,69 @@
+namespace Aurelia.App;
+
+internal sealed record LocalFolderTrack(string Path, string RelativePath,
+    string? TagTitle = null, string? Artist = null, string? Album = null,
+    string? Quality = null, string? DurationText = null)
+{
+    public string Name => System.IO.Path.GetFileName(Path);
+    public string DisplayTitle => TagTitle ?? System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string Credits => string.Join(" · ", new[] { Artist, Album }.Where(v => !string.IsNullOrWhiteSpace(v)));
+    public string DisplayCredits => Credits.Length > 0 ? Credits : RelativePath;
+    public string DisplayQuality => Quality ?? System.IO.Path.GetExtension(Path).TrimStart('.').ToUpperInvariant();
+    public string DisplayDuration => DurationText ?? "";
+}
+
+internal static class LocalMusicFolder
+{
+    public static string? LoadChoice(string settingFile)
+    {
+        try
+        {
+            string path = File.ReadAllText(settingFile);
+            return Path.IsPathFullyQualified(path) ? path : null;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    public static void RememberChoice(string settingFile, string folder)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(settingFile)!);
+        string partial = settingFile + $".{Guid.NewGuid():N}.part";
+        try
+        {
+            File.WriteAllText(partial, Path.GetFullPath(folder));
+            File.Move(partial, settingFile, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(partial)) File.Delete(partial);
+        }
+    }
+
+    public static LocalFolderTrack[] Read(string path, CancellationToken cancellationToken = default)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Hidden
+        };
+        var tracks = new List<LocalFolderTrack>();
+        foreach (string file in Directory.EnumerateFiles(path, "*", options))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string extension = Path.GetExtension(file);
+            if (Aurelia.Audio.LocalPlayer.IsSupportedExtension(extension))
+            {
+                tracks.Add(new LocalFolderTrack(file, Path.GetRelativePath(path, file)));
+            }
+        }
+        return Sort(tracks);
+    }
+
+    public static LocalFolderTrack[] Sort(IEnumerable<LocalFolderTrack> tracks) =>
+        tracks.OrderBy(track => track.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(track => track.RelativePath, StringComparer.Ordinal).ToArray();
+}
