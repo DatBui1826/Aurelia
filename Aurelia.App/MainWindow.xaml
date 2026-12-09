@@ -718,6 +718,7 @@
                         VerticalAlignment="Center" Visibility="Collapsed">
                         <DropDownButton.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem x:Name="SearchLyricsOnlineButton" Text="Tìm lại lời trên LRCLIB…" Click="SearchLyricsOnlineClicked" />
                                 <MenuFlyoutItem x:Name="ChooseLyricsButton" Text="Chọn file lời (.lrc)…" Click="ChooseLyricsClicked" />
                                 <ToggleMenuFlyoutItem x:Name="LyricsAutoScroll" Text="Tự cuộn lời" IsChecked="True"
                                     Click="LyricsAutoScrollClicked" />

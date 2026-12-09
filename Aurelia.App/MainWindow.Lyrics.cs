@@ -40,9 +40,9 @@ public sealed partial class MainWindow
             PropertyChanged?.Invoke(this, new(nameof(Other)));
         }
 
-        public void SetWordPosition(TimeSpan position)
+        public void SetWordPosition(TimeSpan position, bool force = false)
         {
-            if (karaokeLine.Words.Any(word => word.StateAt(position) != word.StateAt(_wordPosition)))
+            if (force || karaokeLine.Words.Any(word => word.StateAt(position) != word.StateAt(_wordPosition)))
             {
                 _wordPosition = position;
                 PropertyChanged?.Invoke(this, new(nameof(Frame)));
@@ -153,7 +153,7 @@ public sealed partial class MainWindow
                 }
 
                 var metadata = LyricsFileMetadata.Read(track.AudioPath, track.Name);
-                if (metadata.Embedded is not null)
+                if (metadata.Embedded?.Timed is not null)
                 {
                     return ((LrcLyrics?)null, saved.Offset, metadata, (string?)null, (OnlineLyrics?)null);
                 }
@@ -174,14 +174,14 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (metadata.Embedded is { } embedded)
+            if (metadata.Embedded?.Timed is { } embeddedTimed)
             {
-                string status = embedded.Timed is not null ? "Lời đồng bộ · Nhúng trong FLAC" : "Lời thường · Nhúng trong FLAC";
-                SetLyrics(embedded.Timed, offset, status, embedded.Plain);
+                SetLyrics(embeddedTimed, offset, "Lời đồng bộ · Nhúng trong FLAC");
                 return;
             }
 
-            if (cached is not null)
+            string? fallbackPlain = metadata.Embedded?.Plain;
+            if (cached is not null && (LrclibClient.HasTimedWords(cached.Synced) || fallbackPlain is null))
             {
                 SetOnlineLyrics(cached, offset);
                 return;
@@ -189,11 +189,25 @@ public sealed partial class MainWindow
 
             if (track.Offline)
             {
-                SetLyrics(null, offset, "Chưa có lời lưu trên máy. Bạn có thể chọn một file .lrc.");
+                if (fallbackPlain is not null)
+                {
+                    SetLyrics(null, offset, "Lời thường · Nhúng trong FLAC", fallbackPlain);
+                }
+                else
+                {
+                    SetLyrics(null, offset, "Chưa có lời lưu trên máy. Bạn có thể chọn một file .lrc.");
+                }
                 return;
             }
 
-            SetLyrics(null, offset, "Đang tìm lời từ LRCLIB…");
+            if (fallbackPlain is not null)
+            {
+                SetLyrics(null, offset, "Đang tìm lời đồng bộ từ LRCLIB…", fallbackPlain);
+            }
+            else
+            {
+                SetLyrics(null, offset, "Đang tìm lời từ LRCLIB…");
+            }
             OnlineLyrics? online = await FindOnlineLyricsAsync(track, metadata.Query, duration, token, retryOnline);
             token.ThrowIfCancellationRequested();
             if (!IsCurrentLyricsTrack(track))
@@ -201,9 +215,16 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (online is null)
+            if (online is null || (!LrclibClient.HasTimedWords(online.Synced) && fallbackPlain is not null))
             {
-                ShowLyricsStatus("Chưa tìm thấy lời khớp. Bạn có thể chọn một file .lrc.");
+                if (fallbackPlain is not null)
+                {
+                    SetLyrics(null, offset, "Lời thường · Nhúng trong FLAC", fallbackPlain);
+                }
+                else
+                {
+                    ShowLyricsStatus("Chưa tìm thấy lời khớp. Bạn có thể tìm thủ công trên LRCLIB hoặc chọn file .lrc.");
+                }
                 return;
             }
 
@@ -427,10 +448,7 @@ public sealed partial class MainWindow
         }
 
         int active = lyrics.FindActiveLine(position, _lyricsOffset);
-        if (active >= 0)
-        {
-            _lyricsRows[active].SetWordPosition(lyrics.GetTimingPosition(position, _lyricsOffset));
-        }
+        TimeSpan wordPos = lyrics.GetTimingPosition(position, _lyricsOffset);
         if (active != _activeLyricsLine || LyricsLines.SelectedIndex != active)
         {
             bool changed = active != _activeLyricsLine;
@@ -445,9 +463,18 @@ public sealed partial class MainWindow
                 if (active >= 0)
                 {
                     _lyricsRows[active].SetCurrent(true);
+                    _lyricsRows[active].SetWordPosition(wordPos, force: true);
                 }
                 ScrollToActiveLyricsLine();
             }
+            else if (active >= 0)
+            {
+                _lyricsRows[active].SetWordPosition(wordPos);
+            }
+        }
+        else if (active >= 0)
+        {
+            _lyricsRows[active].SetWordPosition(wordPos);
         }
     }
 
@@ -500,6 +527,7 @@ public sealed partial class MainWindow
     {
         bool ready = CanEditLyrics;
         ChooseLyricsButton.IsEnabled = ready;
+        SearchLyricsOnlineButton.IsEnabled = ready;
         LyricsEmptyActions.Visibility = _visibleLyricsTrack is not null && !_lyricsLoading && _lyrics is null &&
             PlainLyricsPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         AddLyricsInline.IsEnabled = ready;
