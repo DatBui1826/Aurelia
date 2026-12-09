@@ -16,7 +16,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
     private const string TrackMetadataFields = "name,size,version,md5Checksum,trashed,mimeType";
     private static readonly HttpClient DefaultHttp = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
-        Timeout = TimeSpan.FromSeconds(8)
+        Timeout = TimeSpan.FromSeconds(30)
     };
     private readonly HttpClient _http = http ?? DefaultHttp;
     private AccessToken? _token;
@@ -187,7 +187,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
             await RequireDriveSuccessAsync(response, "tải file", timeout.Token).ConfigureAwait(false);
             return response;
         }
@@ -256,13 +256,13 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
             return null;
         }
 
-        AccessToken token = await RequestTokenAsync(clientId, secret, new Dictionary<string, string>
+        AccessToken token = await DriveRetry.RunAsync(cancel => RequestTokenAsync(clientId, secret, new Dictionary<string, string>
         {
             ["code"] = selection.Code,
             ["code_verifier"] = verifier,
             ["grant_type"] = "authorization_code",
             ["redirect_uri"] = redirect.AbsoluteUri
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancel), cancellationToken).ConfigureAwait(false);
         using var user = await ReadDriveJsonAsync(DriveUrl + "about?fields=user(permissionId)", token.Value,
             "đọc tài khoản", cancellationToken).ConfigureAwait(false);
         string? accountId = user.RootElement.TryGetProperty("user", out var account) ? ReadString(account, "permissionId") : null;

@@ -544,7 +544,8 @@ public sealed partial class MainWindow
                     DriveException => exception.Message,
                     InvalidDataException or EndOfStreamException => "File tải về thiếu dữ liệu hoặc sai định dạng FLAC.",
                     System.Text.Json.JsonException => "Không đọc được thông tin Google. Hãy kiểm tra cấu hình OAuth rồi thử lại.",
-                    HttpRequestException or OperationCanceledException => "Không kết nối được với Google Drive. Hãy thử lại.",
+                    HttpRequestException httpError => $"Không kết nối được với Google Drive ({httpError.HttpRequestError}). Hãy kiểm tra mạng/VPN rồi thử lại.",
+                    OperationCanceledException => "Kết nối Google Drive bị quá thời gian chờ. Hãy kiểm tra mạng rồi thử lại.",
                     { HResult: unchecked((int)0x8889000A) } =>
                         "Đầu ra âm thanh đang được ứng dụng khác sử dụng. Hãy giải phóng thiết bị rồi phát lại.",
                     IOException => "Không đọc hoặc ghi được file trên máy. Hãy kiểm tra dung lượng ổ đĩa rồi thử lại.",
