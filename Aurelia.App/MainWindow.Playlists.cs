@@ -1,40 +1,34 @@
-using System.Text.Json;
-using Aurelia.App.Drive;
-using Microsoft.Data.Sqlite;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 
 namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
-    private readonly DrivePlaylistStore _playlistStore = new(Path.Combine(DataDirectory, "library.db"));
-    private IReadOnlyList<DrivePlaylist> _playlists = [];
-    private IReadOnlyList<DriveGenrePlaylist> _genrePlaylists = [];
+    private readonly LocalPlaylistStore _localPlaylistStore = new(Path.Combine(DataDirectory, "local-playlists.json"));
+    private IReadOnlyList<LocalPlaylist> _localPlaylists = [];
+    private IReadOnlyList<LocalGenrePlaylist> _localGenrePlaylists = [];
     private string? _openPlaylistId;
     private string? _openGenreKey;
     private bool _playlistsLoaded;
     private bool _playlistBusy;
 
     private bool BrowsingGenres => PlaylistTabs.SelectedItem == GenrePlaylistTab;
-    private DrivePlaylist? OpenPersonalPlaylist => _playlists.FirstOrDefault(list => list.Id == _openPlaylistId);
-    private DriveGenrePlaylist? OpenGenrePlaylist => _openGenreKey is { } key
-        ? _genrePlaylists.FirstOrDefault(list => StringComparer.OrdinalIgnoreCase.Equals(list.Key, key)) : null;
+    private LocalPlaylist? OpenPersonalPlaylist => _localPlaylists.FirstOrDefault(list => list.Id == _openPlaylistId);
+    private LocalGenrePlaylist? OpenGenrePlaylist => _openGenreKey is { } key
+        ? _localGenrePlaylists.FirstOrDefault(list => StringComparer.OrdinalIgnoreCase.Equals(list.Key, key)) : null;
 
-    private sealed record PlaylistCard(string Key, string Name, IReadOnlyList<DriveTrackId> Ids, DriveLibraryCard Art)
+    private sealed record PlaylistCard(string Key, string Name, int TrackCount, LocalFolderTrack? CoverTrack)
     {
-        public string CountLabel => $"{Ids.Count} bài hát";
+        public string CountLabel => $"{TrackCount} bài hát";
         public string Label => $"{Name} · {CountLabel}";
     }
 
-    private sealed record PlaylistSong(DriveTrackId Id, DriveLibraryEntry? Entry, int Index, int Count, bool Editable)
+    private sealed record PlaylistSong(string Path, LocalFolderTrack? Track, int Index, int Count, bool Editable)
     {
-        public string Title => Entry?.Title ?? "Bài không còn trong thư viện";
-        public string Credits => Entry?.Credits ?? "Tham chiếu đã lưu";
-        public bool Available => Entry is not null;
+        public string Title => Track?.DisplayTitle ?? System.IO.Path.GetFileNameWithoutExtension(Path);
+        public string Credits => Track?.DisplayCredits ?? (File.Exists(Path) ? Path : "Không tìm thấy file trên máy");
+        public bool Available => Track is not null || File.Exists(Path);
         public bool CanMoveUp => Index > 0;
         public bool CanMoveDown => Index + 1 < Count;
         public Visibility EditVisibility => Editable ? Visibility.Visible : Visibility.Collapsed;
@@ -47,49 +41,57 @@ public sealed partial class MainWindow
     private async Task OpenPlaylistsAsync()
     {
         RenderPlaylists();
-        if (await RunPlaylistChangeAsync(() => _playlistStore.ReadAll(), lists =>
+        if (await RunPlaylistChangeAsync(() => _localPlaylistStore.ReadAll(), lists =>
         {
-            _playlists = lists;
+            _localPlaylists = lists;
             _playlistsLoaded = true;
         }))
         {
             RenderPlaylists();
         }
-
-        if (!_closing && BrowsingGenres)
-        {
-            await ReadCachedGenresAsync();
-        }
     }
 
-    private async void PlaylistTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private void RefreshPlaylistLibrary()
     {
-        if (PlaylistCards is null)
+        _localGenrePlaylists = LocalPlaylistStore.GroupByGenre(_localFolderTracks);
+        if (PlaylistSection?.Visibility == Visibility.Visible)
         {
-            return;
+            RenderPlaylists();
         }
+        UpdatePlaylistControls();
+    }
+
+    private void UpdatePlaylistControls()
+    {
+        bool ready = !_closing && !_playlistBusy;
+        if (NewPlaylistButton is not null) NewPlaylistButton.IsEnabled = ready;
+        if (PlayerAddToPlaylistButton is not null)
+        {
+            PlayerAddToPlaylistButton.IsEnabled = ready && _openedLyricsTrack is { } t && File.Exists(t.AudioPath);
+        }
+
+        var personal = BrowsingGenres ? null : OpenPersonalPlaylist;
+        var genre = BrowsingGenres ? OpenGenrePlaylist : null;
+        int trackCount = personal?.TrackPaths.Count ?? genre?.Tracks.Count ?? 0;
+        if (PlayPlaylistButton is not null) PlayPlaylistButton.IsEnabled = ready && !_busy && trackCount > 0;
+        if (RenamePlaylistButton is not null) RenamePlaylistButton.IsEnabled = ready && personal is not null;
+        if (DeletePlaylistButton is not null) DeletePlaylistButton.IsEnabled = ready && personal is not null;
+        if (AddPlaylistTrackButton is not null) AddPlaylistTrackButton.IsEnabled = ready && personal is not null && _localFolderTracks.Length > 0;
+        if (CopyGenrePlaylistButton is not null) CopyGenrePlaylistButton.IsEnabled = ready && genre is { Tracks.Count: > 0 };
+    }
+
+    private void PlaylistTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (PlaylistCards is null) return;
         PlaylistNotice.IsOpen = false;
         RenderPlaylists();
-        if (BrowsingGenres)
-        {
-            await ReadCachedGenresAsync();
-        }
     }
 
     private void PlaylistCardClicked(object sender, ItemClickEventArgs args)
     {
-        if (_playlistBusy || args.ClickedItem is not PlaylistCard card)
-        {
-            return;
-        }
-        if (BrowsingGenres)
-        {
-            _openGenreKey = card.Key;
-        }
-        else
-        {
-            _openPlaylistId = card.Key;
-        }
+        if (_playlistBusy || args.ClickedItem is not PlaylistCard card) return;
+        if (BrowsingGenres) _openGenreKey = card.Key;
+        else _openPlaylistId = card.Key;
         PlaylistNotice.IsOpen = false;
         RenderPlaylists();
         PlaylistBackButton.Focus(FocusState.Programmatic);
@@ -97,280 +99,348 @@ public sealed partial class MainWindow
 
     private void PlaylistBackClicked(object sender, RoutedEventArgs args)
     {
-        string? key = BrowsingGenres ? _openGenreKey : _openPlaylistId;
-        if (BrowsingGenres)
-        {
-            _openGenreKey = null;
-        }
-        else
-        {
-            _openPlaylistId = null;
-        }
+        if (BrowsingGenres) _openGenreKey = null;
+        else _openPlaylistId = null;
         PlaylistNotice.IsOpen = false;
         RenderPlaylists();
-        var card = PlaylistCards.Items.OfType<PlaylistCard>().FirstOrDefault(item => item.Key == key);
-        if (card is not null)
-        {
-            PlaylistCards.ScrollIntoView(card);
-            PlaylistCards.UpdateLayout();
-        }
-        if (card is null || PlaylistCards.ContainerFromItem(card) is not Control control || !control.Focus(FocusState.Programmatic))
-        {
-            PlaylistTabs.SelectedItem?.Focus(FocusState.Programmatic);
-        }
+        PlaylistTabs.SelectedItem?.Focus(FocusState.Programmatic);
     }
 
-    private void RenderPlaylists(DriveTrackId? focusSong = null)
+    private void RenderPlaylists()
     {
+        if (PlaylistCards is null || PlaylistOverview is null || PlaylistDetail is null) return;
         bool genres = BrowsingGenres;
+        _localGenrePlaylists = LocalPlaylistStore.GroupByGenre(_localFolderTracks);
+
+        var trackByPath = _localFolderTracks.ToDictionary(t => t.Path, t => t, StringComparer.OrdinalIgnoreCase);
         var personal = genres ? null : OpenPersonalPlaylist;
         var genre = genres ? OpenGenrePlaylist : null;
-        var tracks = personal?.Tracks ?? genre?.Tracks;
-        var library = _driveLibrary.Tracks.ToDictionary(entry => entry.Track.Id);
-        PlaylistOverview.Visibility = tracks is null ? Visibility.Visible : Visibility.Collapsed;
-        PlaylistDetail.Visibility = tracks is null ? Visibility.Collapsed : Visibility.Visible;
+        bool inDetail = personal is not null || genre is not null;
+
+        PlaylistOverview.Visibility = inDetail ? Visibility.Collapsed : Visibility.Visible;
+        PlaylistDetail.Visibility = inDetail ? Visibility.Visible : Visibility.Collapsed;
         NewPlaylistButton.Visibility = genres ? Visibility.Collapsed : Visibility.Visible;
         RenamePlaylistButton.Visibility = genres ? Visibility.Collapsed : Visibility.Visible;
+        DeletePlaylistButton.Visibility = RenamePlaylistButton.Visibility;
         AddPlaylistTrackButton.Visibility = RenamePlaylistButton.Visibility;
         CopyGenrePlaylistButton.Visibility = genres ? Visibility.Visible : Visibility.Collapsed;
-        PlaylistGenreNote.Visibility = genres && tracks is null ? Visibility.Visible : Visibility.Collapsed;
-        PlaylistGenreNote.Text = GenrePlaylistMessage();
-        if (tracks is null)
+        PlaylistGenreNote.Visibility = genres && !inDetail ? Visibility.Visible : Visibility.Collapsed;
+        PlaylistGenreNote.Text = "Tự động nhóm từ tag thể loại (Genre) của các bài nhạc trong thư mục Trên máy.";
+
+        if (!inDetail)
         {
-            PlaylistCard BuildCard(string key, string name, IReadOnlyList<DriveTrackId> ids) => new(key, name, ids,
-                new DriveLibraryCard(name, $"{ids.Count} bài hát", ids.Where(library.ContainsKey).Select(id => library[id]).ToArray()));
-            var cards = genres ? _genrePlaylists.Select(list => BuildCard(list.Key, list.Name, list.Tracks)).ToArray() :
-                _playlists.Select(list => BuildCard(list.Id, list.Name, list.Tracks)).ToArray();
+            var cards = genres
+                ? _localGenrePlaylists.Select(g => new PlaylistCard(g.Key, g.Name, g.Tracks.Count, g.Tracks.FirstOrDefault())).ToArray()
+                : _localPlaylists.Select(p =>
+                {
+                    var cover = p.TrackPaths.Select(path => trackByPath.GetValueOrDefault(path)).FirstOrDefault(t => t is not null);
+                    return new PlaylistCard(p.Id, p.Name, p.TrackPaths.Count, cover);
+                }).ToArray();
+
             PlaylistCards.ItemsSource = cards;
             PlaylistCards.Visibility = cards.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             PlaylistEmpty.Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            PlaylistEmpty.Text = genres ? "Thêm FLAC từ Google Drive để tạo nhóm thể loại." :
-                _playlistsLoaded ? "Bạn chưa tạo playlist nào." : "Chưa đọc được playlist.";
+            PlaylistEmpty.Text = genres
+                ? (_localFolderTracks.Length == 0 ? "Chọn thư mục nhạc trên máy để tự động phân loại theo thể loại." : "Các file nhạc hiện tại chưa có tag thể loại (Genre).")
+                : (_playlistsLoaded ? "Bạn chưa tạo playlist nào. Bấm Tạo playlist hoặc nút + trên thanh phát để tạo nhanh." : "Đang đọc playlist…");
         }
         else
         {
+            var paths = personal is not null ? personal.TrackPaths : genre!.Tracks.Select(t => t.Path).ToArray();
             PlaylistTitle.Text = personal?.Name ?? genre!.Name;
-            PlaylistTrackCount.Text = $"{tracks.Count} bài hát";
-            PlaylistSongsEmpty.Visibility = tracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            PlaylistSongs.Visibility = tracks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            var rows = tracks.Select((id, index) => new PlaylistSong(id, library.GetValueOrDefault(id), index, tracks.Count, !genres)).ToArray();
-            if (PlaylistSongs.ItemsSource is not PlaylistSong[] current || !current.SequenceEqual(rows))
-            {
-                PlaylistSongs.ItemsSource = rows;
-            }
-            if (focusSong is { } requested && PlaylistSongs.Items.OfType<PlaylistSong>().FirstOrDefault(row => row.Id == requested) is { } song)
-            {
-                PlaylistSongs.ScrollIntoView(song);
-                PlaylistSongs.UpdateLayout();
-                if (PlaylistSongs.ContainerFromItem(song) is { } container && FocusManager.FindFirstFocusableElement(container) is UIElement first)
-                {
-                    first.Focus(FocusState.Programmatic);
-                }
-            }
+            PlaylistTrackCount.Text = $"{paths.Count} bài hát";
+            PlaylistSongsEmpty.Visibility = paths.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            PlaylistSongs.Visibility = paths.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            PlaylistSongs.ItemsSource = paths.Select((p, i) =>
+                new PlaylistSong(p, trackByPath.GetValueOrDefault(p), i, paths.Count, !genres)).ToArray();
         }
-
         UpdatePlaylistControls();
     }
 
-    private void RefreshPlaylistLibrary()
+    private async void NewPlaylistClicked(object sender, RoutedEventArgs args)
     {
-        _genrePlaylists = DriveGenrePlaylist.FromLibrary(_driveLibrary.Tracks);
-        if (PlaylistSection.Visibility == Visibility.Visible)
+        if (_playlistBusy || Content.XamlRoot is not { } root) return;
+        if (await PromptPlaylistNameAsync(root, "Tạo playlist mới", "", "Tạo") is not { } name) return;
+        await SaveLocalPlaylistAsync(() => _localPlaylistStore.Create(name, []), created =>
         {
-            RenderPlaylists();
-        }
+            _openPlaylistId = created.Id;
+            ReportPlaylist($"Đã tạo playlist \"{created.Name}\".", InfoBarSeverity.Success);
+        }, "Tên playlist này đã tồn tại.");
     }
-
-    private void UpdatePlaylistControls()
-    {
-        bool editable = !_closing && _playlistsLoaded && !_playlistBusy;
-        PlaylistTabs.IsEnabled = !_playlistBusy;
-        NewPlaylistButton.IsEnabled = editable;
-        PlaylistBackButton.IsEnabled = !_playlistBusy;
-        RenamePlaylistButton.IsEnabled = editable;
-        AddPlaylistTrackButton.IsEnabled = editable && !_libraryLoading && _driveLibrary.Count > 0;
-        CopyGenrePlaylistButton.IsEnabled = editable;
-        PlayPlaylistButton.IsEnabled = !_playlistBusy && CanStartPlaylistPlayback &&
-            PlaylistSongs.Items.OfType<PlaylistSong>().Any(song => song.Available);
-    }
-
-    private bool CanStartPlaylistPlayback => !_closing && !_busy && !_libraryLoading && _driveCancellation is null;
-
-    private async void NewPlaylistClicked(object sender, RoutedEventArgs args) => await EditPlaylistNameAsync(null);
 
     private async void RenamePlaylistClicked(object sender, RoutedEventArgs args)
     {
-        if (OpenPersonalPlaylist is { } list)
+        if (_playlistBusy || OpenPersonalPlaylist is not { } playlist || Content.XamlRoot is not { } root) return;
+        if (await PromptPlaylistNameAsync(root, "Đổi tên playlist", playlist.Name, "Lưu") is not { } name) return;
+        await SaveLocalPlaylistAsync(() => _localPlaylistStore.Update(playlist.Id, name, playlist.TrackPaths), updated =>
         {
-            await EditPlaylistNameAsync(list);
-        }
+            ReportPlaylist($"Đã đổi tên thành \"{updated.Name}\".", InfoBarSeverity.Success);
+        }, "Tên playlist đã trùng hoặc không còn tồn tại.");
     }
 
-    private async Task EditPlaylistNameAsync(DrivePlaylist? original)
+    private async void DeletePlaylistClicked(object sender, RoutedEventArgs args)
     {
-        if (!_playlistsLoaded || _playlistBusy || Shell.XamlRoot is not { } root)
+        if (_playlistBusy || OpenPersonalPlaylist is not { } playlist || Content.XamlRoot is not { } root) return;
+        var confirm = new ContentDialog
         {
-            return;
-        }
-        var field = new TextBox { Header = "Tên playlist", MaxLength = DrivePlaylistStore.NameLimit, Text = original?.Name ?? "" };
-        var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
-        var content = new StackPanel { Spacing = 6 };
-        content.Children.Add(field);
-        content.Children.Add(error);
-        var dialog = new ContentDialog
-        {
-            XamlRoot = root, RequestedTheme = Shell.RequestedTheme, Content = content,
-            Title = original is null ? "Tạo playlist" : "Đổi tên playlist", PrimaryButtonText = "Lưu playlist",
-            CloseButtonText = "Hủy", DefaultButton = ContentDialogButton.Primary,
+            Title = "Xóa playlist?",
+            Content = $"Bạn có chắc muốn xóa playlist \"{playlist.Name}\" ({playlist.TrackPaths.Count} bài)? File nhạc trên máy vẫn được giữ nguyên.",
+            PrimaryButtonText = "Xóa playlist",
+            CloseButtonText = "Hủy",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = root,
+            RequestedTheme = Shell.RequestedTheme
         };
-        string name = "";
-        dialog.PrimaryButtonClick += (_, args) =>
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+
+        string deletedName = playlist.Name;
+        if (await RunPlaylistChangeAsync(() =>
         {
-            try
-            {
-                name = DrivePlaylistStore.NormalizeName(field.Text);
-                if (_playlists.Any(list => list.Id != original?.Id && string.Equals(list.Name, name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    throw new ArgumentException("Tên playlist này đã được dùng.");
-                }
-            }
-            catch (ArgumentException exception)
-            {
-                args.Cancel = true;
-                error.Text = exception.Message;
-                field.Focus(FocusState.Programmatic);
-            }
-        };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closing)
+            _localPlaylistStore.Delete(playlist.Id);
+            return _localPlaylistStore.ReadAll();
+        }, lists =>
         {
-            await SavePlaylistAsync(original is null ? () => _playlistStore.Create(name, []) :
-                () => _playlistStore.Update(original, name, original.Tracks));
+            _localPlaylists = lists;
+            _openPlaylistId = null;
+        }))
+        {
+            RenderPlaylists();
+            ReportPlaylist($"Đã xóa playlist \"{deletedName}\".", InfoBarSeverity.Success);
         }
     }
 
     private async void AddPlaylistTrackClicked(object sender, RoutedEventArgs args)
     {
-        if (OpenPersonalPlaylist is not { } list || _playlistBusy || Shell.XamlRoot is not { } root)
-        {
-            return;
-        }
-        var inList = list.Tracks.ToHashSet();
-        var available = _driveLibrary.Tracks.Where(row => !inList.Contains(row.Track.Id)).ToArray();
+        if (_playlistBusy || OpenPersonalPlaylist is not { } playlist || Content.XamlRoot is not { } root) return;
+        var existing = new HashSet<string>(playlist.TrackPaths, StringComparer.OrdinalIgnoreCase);
+        var available = _localFolderTracks.Where(t => !existing.Contains(t.Path)).ToArray();
         if (available.Length == 0)
         {
-            ReportPlaylist("Các bài trong thư viện đều đã có trong playlist.", InfoBarSeverity.Informational);
+            ReportPlaylist("Tất cả bài trong thư mục đã có trong playlist này.", InfoBarSeverity.Informational);
             return;
         }
-        var search = new TextBox { Header = "Tìm bài trong thư viện", PlaceholderText = "Bài hát, nghệ sĩ, album" };
-        var tracks = new ListView { MaxHeight = 260, SelectionMode = ListViewSelectionMode.Multiple, DisplayMemberPath = nameof(DriveLibraryEntry.Label) };
-        AutomationProperties.SetName(tracks, "Chọn bài để thêm");
-        var content = new StackPanel { Spacing = 8 };
-        content.Children.Add(search);
-        content.Children.Add(tracks);
+
+        var list = new ListView
+        {
+            ItemsSource = available,
+            DisplayMemberPath = nameof(LocalFolderTrack.Label),
+            SelectionMode = ListViewSelectionMode.Multiple,
+            MaxHeight = 320
+        };
         var dialog = new ContentDialog
         {
-            XamlRoot = root, RequestedTheme = Shell.RequestedTheme, Content = content, Title = "Thêm bài",
-            PrimaryButtonText = "Thêm bài", CloseButtonText = "Hủy", IsPrimaryButtonEnabled = false,
+            Title = $"Thêm bài vào \"{playlist.Name}\"",
+            Content = list,
+            PrimaryButtonText = "Thêm bài đã chọn",
+            CloseButtonText = "Đóng",
             DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = root,
+            RequestedTheme = Shell.RequestedTheme
         };
-        var chosen = new List<DriveTrackId>();
-        bool filtering = false;
-        void ApplySearch()
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var chosen = list.SelectedItems.OfType<LocalFolderTrack>().Select(t => t.Path).ToArray();
+        if (chosen.Length == 0) return;
+
+        await SaveLocalPlaylistAsync(() => _localPlaylistStore.Update(playlist.Id, playlist.Name, playlist.TrackPaths.Concat(chosen)), _ =>
         {
-            string query = DriveLibraryFilter.SearchKey(search.Text);
-            var visible = available.Where(row => DriveLibraryFilter.SearchKey(row.Label).Contains(query, StringComparison.Ordinal)).ToArray();
-            filtering = true;
-            tracks.ItemsSource = visible;
-            foreach (var row in visible.Where(row => chosen.Contains(row.Track.Id))) tracks.SelectedItems.Add(row);
-            filtering = false;
-        }
-        search.TextChanged += (_, _) => ApplySearch();
-        tracks.SelectionChanged += (_, change) =>
+            ReportPlaylist($"Đã thêm {chosen.Length} bài vào \"{playlist.Name}\".", InfoBarSeverity.Success);
+        }, "Không cập nhật được playlist.");
+    }
+
+    private async void AddCurrentTrackToPlaylistClicked(object sender, RoutedEventArgs args)
+    {
+        if (_openedLyricsTrack is { } track && File.Exists(track.AudioPath))
         {
-            if (filtering) return;
-            foreach (var row in change.RemovedItems.OfType<DriveLibraryEntry>()) chosen.Remove(row.Track.Id);
-            foreach (var row in change.AddedItems.OfType<DriveLibraryEntry>()) chosen.Add(row.Track.Id);
-            dialog.IsPrimaryButtonEnabled = chosen.Count > 0;
-        };
-        ApplySearch();
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && chosen.Count > 0 && !_closing)
-        {
-            await SavePlaylistAsync(() => _playlistStore.Update(list, list.Name, [.. list.Tracks, .. chosen]), chosen[0]);
+            await ShowQuickAddToPlaylistDialogAsync(track.AudioPath, NowTitle.Text);
         }
     }
 
-    private async void MovePlaylistSongUpClicked(object sender, RoutedEventArgs args) => await EditPlaylistSongAsync(sender, -1);
-    private async void MovePlaylistSongDownClicked(object sender, RoutedEventArgs args) => await EditPlaylistSongAsync(sender, 1);
-    private async void RemovePlaylistSongClicked(object sender, RoutedEventArgs args) => await EditPlaylistSongAsync(sender, 0);
-
-    private async Task EditPlaylistSongAsync(object sender, int direction)
+    private async void AddLocalTrackToPlaylistClicked(object sender, RoutedEventArgs args)
     {
-        if (BrowsingGenres || OpenPersonalPlaylist is not { } list || sender is not Button { Tag: PlaylistSong song }) return;
-        var ids = list.Tracks.ToList();
-        int index = ids.IndexOf(song.Id);
-        int next = index + direction;
-        if (index < 0 || next < 0 || next >= ids.Count) return;
-        DriveTrackId? focus = song.Id;
-        if (direction == 0)
+        if (sender is MenuFlyoutItem { Tag: LocalFolderTrack track })
         {
-            ids.RemoveAt(index);
-            focus = ids.Count > 0 ? ids[Math.Min(index, ids.Count - 1)] : null;
+            await ShowQuickAddToPlaylistDialogAsync(track.Path, track.DisplayTitle);
         }
-        else
-        {
-            (ids[index], ids[next]) = (ids[next], ids[index]);
-        }
-        await SavePlaylistAsync(() => _playlistStore.Update(list, list.Name, ids), focus);
     }
 
-    private async Task SavePlaylistAsync(Func<DrivePlaylist?> write, DriveTrackId? focus = null)
+    private async Task ShowQuickAddToPlaylistDialogAsync(string trackPath, string trackTitle)
     {
-        bool conflict = false;
+        if (_playlistBusy || Content.XamlRoot is not { } root) return;
+        if (!_playlistsLoaded)
+        {
+            _localPlaylists = await Task.Run(_localPlaylistStore.ReadAll);
+            _playlistsLoaded = true;
+        }
+
+        var existingBox = new ComboBox
+        {
+            Header = "Chọn playlist có sẵn",
+            PlaceholderText = _localPlaylists.Count > 0 ? "Chọn một playlist…" : "Chưa có playlist nào",
+            ItemsSource = _localPlaylists,
+            DisplayMemberPath = nameof(LocalPlaylist.Name),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsEnabled = _localPlaylists.Count > 0
+        };
+        if (_localPlaylists.Count > 0) existingBox.SelectedIndex = 0;
+
+        var newNameBox = new TextBox
+        {
+            Header = "Hoặc tạo playlist mới ngay",
+            PlaceholderText = "Nhập tên để tạo mới và thêm bài này luôn…",
+            MaxLength = LocalPlaylistStore.NameLimit
+        };
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 340 };
+        panel.Children.Add(new TextBlock { Text = $"Bài hát: {trackTitle}", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(existingBox);
+        panel.Children.Add(newNameBox);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Thêm vào playlist",
+            Content = panel,
+            PrimaryButtonText = "Lưu",
+            CloseButtonText = "Hủy",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = root,
+            RequestedTheme = Shell.RequestedTheme
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        string newName = newNameBox.Text.Trim();
+        if (newName.Length > 0)
+        {
+            await SaveLocalPlaylistAsync(() => _localPlaylistStore.Create(newName, [trackPath], copy: true), created =>
+            {
+                ReportPlaylist($"Đã tạo playlist \"{created.Name}\" và thêm \"{trackTitle}\".", InfoBarSeverity.Success);
+            }, "Không tạo được playlist mới.");
+        }
+        else if (existingBox.SelectedItem is LocalPlaylist chosen)
+        {
+            await SaveLocalPlaylistAsync(() => _localPlaylistStore.AddTrack(chosen.Id, trackPath), updated =>
+            {
+                ReportPlaylist($"Đã thêm \"{trackTitle}\" vào \"{updated.Name}\".", InfoBarSeverity.Success);
+            }, "Không thêm được bài vào playlist.");
+        }
+    }
+
+    private async void PlayPlaylistClicked(object sender, RoutedEventArgs args)
+    {
+        await PlayOpenPlaylistFromIndexAsync(0);
+    }
+
+    private async void PlaylistSongClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: PlaylistSong song })
+        {
+            await PlayOpenPlaylistFromIndexAsync(song.Index);
+        }
+    }
+
+    private async Task PlayOpenPlaylistFromIndexAsync(int startIndex)
+    {
+        var personal = BrowsingGenres ? null : OpenPersonalPlaylist;
+        var genre = BrowsingGenres ? OpenGenrePlaylist : null;
+        string? name = personal?.Name ?? genre?.Name;
+        if (name is null) return;
+
+        var trackByPath = _localFolderTracks.ToDictionary(t => t.Path, t => t, StringComparer.OrdinalIgnoreCase);
+        var tracks = (personal is not null
+                ? personal.TrackPaths.Select(p => trackByPath.TryGetValue(p, out var t) ? t : File.Exists(p) ? new LocalFolderTrack(p, Path.GetFileName(p)) : null)
+                : genre!.Tracks.Select(t => (LocalFolderTrack?)t))
+            .OfType<LocalFolderTrack>()
+            .ToArray();
+        if (tracks.Length == 0) return;
+
+        int safeIndex = Math.Clamp(startIndex, 0, tracks.Length - 1);
+        await PlayLocalFolderTrackAsync(new LocalFolderQueue(name, tracks, safeIndex));
+    }
+
+    private async void MovePlaylistSongUpClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: PlaylistSong song }) await ReorderPlaylistSongAsync(song.Index, song.Index - 1);
+    }
+
+    private async void MovePlaylistSongDownClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: PlaylistSong song }) await ReorderPlaylistSongAsync(song.Index, song.Index + 1);
+    }
+
+    private async Task ReorderPlaylistSongAsync(int from, int to)
+    {
+        if (_playlistBusy || OpenPersonalPlaylist is not { } playlist) return;
+        if (from < 0 || to < 0 || from >= playlist.TrackPaths.Count || to >= playlist.TrackPaths.Count) return;
+        var items = playlist.TrackPaths.ToList();
+        (items[from], items[to]) = (items[to], items[from]);
+        await SaveLocalPlaylistAsync(() => _localPlaylistStore.Update(playlist.Id, playlist.Name, items), _ => { }, "Không sắp xếp được playlist.");
+    }
+
+    private async void RemovePlaylistSongClicked(object sender, RoutedEventArgs args)
+    {
+        if (_playlistBusy || OpenPersonalPlaylist is not { } playlist || sender is not Button { Tag: PlaylistSong song }) return;
+        var remaining = playlist.TrackPaths.Where((_, i) => i != song.Index).ToArray();
+        await SaveLocalPlaylistAsync(() => _localPlaylistStore.Update(playlist.Id, playlist.Name, remaining), _ => { }, "Không bỏ được bài khỏi playlist.");
+    }
+
+    private async Task<string?> PromptPlaylistNameAsync(XamlRoot root, string title, string initial, string primaryText)
+    {
+        var input = new TextBox { Header = "Tên playlist", Text = initial, MaxLength = LocalPlaylistStore.NameLimit };
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = input,
+            PrimaryButtonText = primaryText,
+            CloseButtonText = "Hủy",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = root,
+            RequestedTheme = Shell.RequestedTheme
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        try
+        {
+            return LocalPlaylistStore.NormalizeName(input.Text);
+        }
+        catch (ArgumentException error)
+        {
+            ReportPlaylist(error.Message, InfoBarSeverity.Warning);
+            return null;
+        }
+    }
+
+    private async Task SaveLocalPlaylistAsync(Func<LocalPlaylist?> mutation, Action<LocalPlaylist> onSaved, string conflictMessage)
+    {
+        LocalPlaylist? saved = null;
         if (await RunPlaylistChangeAsync(() =>
         {
-            var saved = write();
-            return (saved, Lists: saved is null ? _playlistStore.ReadAll() : null);
-        }, result =>
+            saved = mutation();
+            return _localPlaylistStore.ReadAll();
+        }, lists =>
         {
-            if (result.saved is { } saved)
-            {
-                _playlists = _playlists.Where(list => list.Id != saved.Id).Append(saved)
-                    .OrderBy(list => list.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-                _openPlaylistId = saved.Id;
-                PlaylistTabs.SelectedItem = PersonalPlaylistTab;
-            }
-            else
-            {
-                _playlists = result.Lists!;
-                conflict = true;
-            }
+            _localPlaylists = lists;
+            _playlistsLoaded = true;
         }))
         {
-            RenderPlaylists(focus);
-            if (conflict)
-            {
-                ReportPlaylist("Tên đã được dùng hoặc playlist vừa được sửa ở cửa sổ khác. Danh sách đã được tải lại.", InfoBarSeverity.Warning);
-            }
+            RenderPlaylists();
+            if (saved is not null) onSaved(saved);
+            else ReportPlaylist(conflictMessage, InfoBarSeverity.Warning);
         }
     }
 
-    private async Task<bool> RunPlaylistChangeAsync<T>(Func<T> operation, Action<T> apply)
+    private async Task<bool> RunPlaylistChangeAsync<T>(Func<T> work, Action<T> apply)
     {
         if (_playlistBusy || _closing) return false;
         _playlistBusy = true;
-        PlaylistNotice.IsOpen = false;
         UpdatePlaylistControls();
         try
         {
-            T result = await Task.Run(operation);
+            T result = await Task.Run(work);
             if (_closing) return false;
             apply(result);
             return true;
         }
-        catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException)
+        catch (Exception error)
         {
-            if (!_closing) ReportPlaylist("Không đọc hoặc lưu được playlist. Hãy thử lại.", InfoBarSeverity.Error);
+            if (!_closing) ReportPlaylist($"Lỗi playlist: {error.Message}", InfoBarSeverity.Error);
             return false;
         }
         finally
@@ -382,26 +452,8 @@ public sealed partial class MainWindow
 
     private void ReportPlaylist(string message, InfoBarSeverity severity)
     {
-        PlaylistNotice.Message = message;
         PlaylistNotice.Severity = severity;
+        PlaylistNotice.Message = message;
         PlaylistNotice.IsOpen = true;
-    }
-
-    private async void PlayPlaylistClicked(object sender, RoutedEventArgs args) => await StartPlaylistAsync(null);
-
-    private async void PlaylistSongClicked(object sender, RoutedEventArgs args)
-    {
-        if (sender is Button { Tag: PlaylistSong { Available: true } song }) await StartPlaylistAsync(song.Id);
-    }
-
-    private async Task StartPlaylistAsync(DriveTrackId? requested)
-    {
-        if (!CanStartPlaylistPlayback || _playlistBusy) return;
-        var tracks = PlaylistSongs.Items.OfType<PlaylistSong>().Where(song => song.Available).Select(song => song.Entry!.Track).ToArray();
-        var start = requested is { } id ? tracks.FirstOrDefault(track => track.Id == id) : tracks.FirstOrDefault();
-        if (start is null) return;
-        var queue = new DrivePlaybackQueue(tracks, start, PlaylistTitle.Text);
-        await PlayWithDriveQueueAsync(start, queue);
-        UpdateNowQueue();
     }
 }

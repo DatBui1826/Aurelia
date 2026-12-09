@@ -33,6 +33,7 @@
     <Compile Include="../Aurelia.App/LyricsFileMetadata.cs" Link="LyricsFileMetadata.cs" />
     <Compile Include="../Aurelia.App/LocalMusicFolder.cs" Link="LocalMusicFolder.cs" />
     <Compile Include="../Aurelia.App/LocalLibraryFilter.cs" Link="LocalLibraryFilter.cs" />
+    <Compile Include="../Aurelia.App/LocalPlaylistStore.cs" Link="LocalPlaylistStore.cs" />
     <Compile Include="../Aurelia.App/PlaybackQueue.cs" Link="PlaybackQueue.cs" />
     <Compile Include="../Aurelia.App/AudioFileTags.cs" Link="AudioFileTags.cs" />
     <Compile Include="../Aurelia.App/AudioSignalPath.cs" Link="AudioSignalPath.cs" />

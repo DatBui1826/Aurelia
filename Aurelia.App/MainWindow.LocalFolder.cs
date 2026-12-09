@@ -106,7 +106,8 @@ public sealed partial class MainWindow
                     BitsPerSample = props.BitsPerSample,
                     SampleRate = props.AudioSampleRate,
                     Quality = quality,
-                    DurationText = duration
+                    DurationText = duration,
+                    GenreTags = tags.GenreTags
                 };
             }
             catch (Exception error) when (AudioFileTags.IsReadError(error) || error is COMException)
@@ -154,6 +155,7 @@ public sealed partial class MainWindow
         LocalFolderStatus.Text = tracks.Length == 0 ? "Thư mục này chưa có file nhạc hỗ trợ." : $"{tracks.Length} bài hát · {path}";
         RenderUnifiedLibrary();
         RefreshFavoritesView();
+        RefreshPlaylistLibrary();
     }
 
     private void ShowLocalFolderPath(string path)

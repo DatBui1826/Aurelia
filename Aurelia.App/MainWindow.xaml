@@ -89,13 +89,6 @@
                                 <TextBlock Text="Playlist" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="NavExploreButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="8"
-                            Tag="{Binding ElementName=ExploreSection}" Click="ShowSectionClicked">
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <FontIcon Glyph="&#xE774;" FontSize="15" />
-                                <TextBlock Text="Khám phá" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
                         <Button x:Name="NavAudioButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="8"
                             Tag="{Binding ElementName=AudioSection}" Click="ShowSectionClicked">
                             <StackPanel Orientation="Horizontal" Spacing="10">
@@ -337,6 +330,7 @@
                                         <FontIcon Glyph="&#xE712;" FontSize="14" Foreground="{ThemeResource AureliaMutedBrush}" />
                                         <Button.Flyout>
                                             <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                <MenuFlyoutItem Text="Thêm vào playlist…" Tag="{Binding}" Click="AddLocalTrackToPlaylistClicked" />
                                                 <MenuFlyoutItem Text="Mở thư mục chứa file" Tag="{Binding}" Click="OpenTrackFolderClicked" />
                                             </MenuFlyout>
                                         </Button.Flyout>
@@ -430,7 +424,7 @@
                                             <Border Height="78" CornerRadius="7" Background="{ThemeResource AureliaRailBrush}">
                                                 <Grid>
                                                     <SymbolIcon Symbol="List" Foreground="{ThemeResource AureliaAccentBrush}" />
-                                                    <Image DataContext="{Binding Art}" Stretch="UniformToFill" DataContextChanged="LibraryCoverChanged" />
+                                                    <Image DataContext="{Binding CoverTrack}" Stretch="UniformToFill" DataContextChanged="LocalCoverChanged" />
                                                 </Grid>
                                             </Border>
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
@@ -453,9 +447,10 @@
                                 </StackPanel>
                             </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Button x:Name="PlayPlaylistButton" Content="Phát tất cả" Click="PlayPlaylistClicked" />
-                                <Button x:Name="RenamePlaylistButton" Content="Đổi tên" Click="RenamePlaylistClicked" />
+                                <Button x:Name="PlayPlaylistButton" Content="Phát tất cả" Style="{StaticResource AccentButtonStyle}" Click="PlayPlaylistClicked" />
                                 <Button x:Name="AddPlaylistTrackButton" Content="Thêm bài" Click="AddPlaylistTrackClicked" />
+                                <Button x:Name="RenamePlaylistButton" Content="Đổi tên" Click="RenamePlaylistClicked" />
+                                <Button x:Name="DeletePlaylistButton" Content="Xóa playlist" Click="DeletePlaylistClicked" />
                                 <Button x:Name="CopyGenrePlaylistButton" Content="Lưu thành playlist của tôi" Click="CopyGenrePlaylistClicked" />
                             </StackPanel>
                         </StackPanel>
@@ -1008,6 +1003,11 @@
                             </Grid>
                             <TextBlock x:Name="PlayerOutputMode" Text="Tín hiệu" VerticalAlignment="Center" Visibility="Collapsed" />
                         </StackPanel>
+                    </Button>
+                    <Button x:Name="PlayerAddToPlaylistButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="8,4"
+                        IsEnabled="False" Click="AddCurrentTrackToPlaylistClicked"
+                        AutomationProperties.Name="Thêm bài đang phát vào playlist" ToolTipService.ToolTip="Thêm vào / Tạo playlist">
+                        <FontIcon Glyph="&#xE710;" FontSize="15" />
                     </Button>
                     <Button x:Name="PlayerLyricsShortcut" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="8,4"
                         AutomationProperties.Name="Xem lời bài hát" ToolTipService.ToolTip="Xem lời bài hát (L)"

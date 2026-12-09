@@ -4,7 +4,8 @@ internal sealed record LocalFolderTrack(string Path, string RelativePath,
     string? TagTitle = null, string? Artist = null, string? Album = null,
     string? Quality = null, string? DurationText = null,
     DateTime LastWriteTimeUtc = default, int BitsPerSample = 0, int SampleRate = 0,
-    string? AlbumArtist = null, uint DiscNumber = 0, uint TrackNumber = 0)
+    string? AlbumArtist = null, uint DiscNumber = 0, uint TrackNumber = 0,
+    string? GenreTags = null)
 {
     public string Name => System.IO.Path.GetFileName(Path);
     public string DisplayTitle => TagTitle ?? System.IO.Path.GetFileNameWithoutExtension(Path);
@@ -14,6 +15,7 @@ internal sealed record LocalFolderTrack(string Path, string RelativePath,
     public string DisplayDuration => DurationText ?? "";
     public bool IsHiRes => Aurelia.Audio.TrackFormat.IsHighResolution(BitsPerSample, SampleRate);
     public string Label => $"{DisplayTitle} · {DisplayCredits}";
+    public IEnumerable<string> Genres => GenreTags?.Split('\u001f', StringSplitOptions.RemoveEmptyEntries) ?? [];
 }
 
 internal static class LocalMusicFolder
