@@ -9,8 +9,17 @@
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="FocusGlobalSearch" />
         </Grid.KeyboardAccelerators>
-        <Image x:Name="GlobalAmbientArt" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0.46" IsHitTestVisible="False" />
+        <Image x:Name="GlobalAmbientArt" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0.34" IsHitTestVisible="False" />
         <Border Grid.RowSpan="4" Background="{ThemeResource AureliaImmersiveVeilBrush}" IsHitTestVisible="False" />
+        <Border Grid.RowSpan="4" IsHitTestVisible="False">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#44000000" Offset="0" />
+                    <GradientStop Color="#10000000" Offset="0.45" />
+                    <GradientStop Color="#66000000" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
         <Grid x:Name="ShellHeader" Background="{ThemeResource AureliaRailBrush}" Padding="16,10,152,10"
             ColumnDefinitions="Auto,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -737,32 +746,32 @@
                         AutomationProperties.Name="Mở file trên máy" Click="OpenClicked" />
                 </Grid>
 
-                <Grid x:Name="NowPlayingBody" Grid.Row="1" Padding="16,8,16,10" RowDefinitions="Auto,*"
-                    ColumnDefinitions="Auto,*" RowSpacing="8" ColumnSpacing="12" MaxWidth="1360"
+                <Grid x:Name="NowPlayingBody" Grid.Row="1" Padding="36,12,36,16" RowDefinitions="Auto,*"
+                    ColumnDefinitions="Auto,*" RowSpacing="12" ColumnSpacing="48" MaxWidth="1480"
                     SizeChanged="NowPlayingSizeChanged">
                     <Grid x:Name="NowRecord" Grid.ColumnSpan="2" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*"
-                        ColumnSpacing="10" RowSpacing="8" VerticalAlignment="Center">
-                        <Border x:Name="NowCoverFrame" Width="60" Height="60" CornerRadius="9"
+                        ColumnSpacing="14" RowSpacing="14" VerticalAlignment="Center">
+                        <Border x:Name="NowCoverFrame" Width="60" Height="60" CornerRadius="16"
                             Background="{ThemeResource AureliaSurfaceBrush}" BorderBrush="{ThemeResource AureliaBorderBrush}"
                             BorderThickness="1">
                             <Grid>
                                 <FontIcon x:Name="NowCoverPlaceholder" Glyph="&#xE8D6;" FontSize="24"
                                     Foreground="{ThemeResource AureliaAccentBrush}" />
-                                <Border x:Name="NowExploreCover" CornerRadius="8" Visibility="Collapsed" />
+                                <Border x:Name="NowExploreCover" CornerRadius="15" Visibility="Collapsed" />
                                 <Image x:Name="NowCover" Stretch="UniformToFill" AutomationProperties.Name="Ảnh bìa bài hát" />
                             </Grid>
                         </Border>
-                        <StackPanel x:Name="NowIdentity" Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock x:Name="NowTitle" Text="Chưa chọn bài hát" FontSize="22" FontWeight="SemiBold"
+                        <StackPanel x:Name="NowIdentity" Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock x:Name="NowTitle" Text="Chưa chọn bài hát" FontSize="24" FontWeight="Bold"
                                 TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                 Foreground="{ThemeResource AureliaTextBrush}" AutomationProperties.HeadingLevel="Level2" />
-                            <TextBlock x:Name="NowArtist" TextTrimming="CharacterEllipsis"
+                            <TextBlock x:Name="NowArtist" FontSize="15" TextTrimming="CharacterEllipsis"
                                 Foreground="{ThemeResource AureliaMutedBrush}" Visibility="Collapsed" />
                             <TextBlock x:Name="NowSource" FontSize="12" TextTrimming="CharacterEllipsis"
                                 Foreground="{ThemeResource AureliaMutedBrush}" Visibility="Collapsed" />
-                            <Border x:Name="NowQualityBadge" HorizontalAlignment="Left" Padding="7,3" CornerRadius="5" BorderThickness="1"
-                                BorderBrush="{ThemeResource AureliaAccentBrush}" Visibility="Collapsed">
-                                <TextBlock x:Name="NowQuality" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource AureliaAccentBrush}" />
+                            <Border x:Name="NowQualityBadge" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="9,3" CornerRadius="12" BorderThickness="1"
+                                Background="{ThemeResource AureliaGlassPillBrush}" BorderBrush="{ThemeResource AureliaAccentBrush}" Visibility="Collapsed">
+                                <TextBlock x:Name="NowQuality" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AureliaAccentBrush}" />
                             </Border>
                             <TextBlock x:Name="NowWordSync" Text="Đồng bộ từng từ" FontSize="12" Visibility="Collapsed"
                                 Foreground="{ThemeResource AureliaMutedBrush}" />
@@ -785,10 +794,10 @@
 
                             <Grid x:Name="NowLyricsHost" Grid.Row="1">
                             <Grid x:Name="NowLyricsPanel" RowDefinitions="Auto,*">
-                                <StackPanel Margin="10,4,10,2">
+                                <StackPanel Margin="12,0,12,10" Spacing="4">
                                     <TextBlock x:Name="LyricsEmpty" Text="Mở một bài để xem lời bài hát." TextWrapping="Wrap"
                                         Foreground="{ThemeResource AureliaMutedBrush}" />
-                                    <TextBlock x:Name="LyricsStatus" TextWrapping="Wrap" Visibility="Collapsed"
+                                    <TextBlock x:Name="LyricsStatus" FontSize="11" Opacity="0.72" TextWrapping="Wrap" Visibility="Collapsed"
                                         Foreground="{ThemeResource AureliaMutedBrush}" AutomationProperties.LiveSetting="Polite" />
                                     <StackPanel x:Name="LyricsEmptyActions" Spacing="8" Margin="0,8,0,0" Visibility="Collapsed">
                                         <SymbolIcon Symbol="ClosedCaption" HorizontalAlignment="Left" Foreground="{ThemeResource AureliaMutedBrush}" />
@@ -799,10 +808,10 @@
                                     </StackPanel>
                                 </StackPanel>
                                 <ScrollViewer x:Name="PlainLyricsPanel" Grid.Row="1" VerticalScrollBarVisibility="Hidden"
-                                    Visibility="Collapsed" Padding="10,28" AutomationProperties.Name="Lời bài hát không đồng bộ">
-                                    <TextBlock x:Name="PlainLyrics" FontSize="21" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                    Visibility="Collapsed" Padding="12,12,12,48" AutomationProperties.Name="Lời bài hát không đồng bộ">
+                                    <TextBlock x:Name="PlainLyrics" FontSize="22" LineHeight="36" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 </ScrollViewer>
-                                <ListView x:Name="LyricsLines" Grid.Row="1" Visibility="Collapsed" Padding="0,36"
+                                <ListView x:Name="LyricsLines" Grid.Row="1" Visibility="Collapsed" Padding="0,16,0,56"
                                     IsItemClickEnabled="True" ItemClick="LyricsLineClicked"
                                     ScrollViewer.VerticalScrollBarVisibility="Hidden"
                                     AutomationProperties.Name="Lời đồng bộ. Chọn một dòng để tua.">
@@ -816,16 +825,16 @@
                                         <Style TargetType="ListViewItem">
                                             <Setter Property="Foreground" Value="{ThemeResource AureliaMutedBrush}" />
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                            <Setter Property="Padding" Value="12,8" />
-                                            <Setter Property="MinHeight" Value="48" />
+                                            <Setter Property="Padding" Value="12,11" />
+                                            <Setter Property="MinHeight" Value="52" />
                                         </Style>
                                     </ListView.ItemContainerStyle>
                                     <ListView.ItemTemplate>
                                         <DataTemplate>
                                             <Grid>
-                                                <TextBlock Text="{Binding Text}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Opacity="0.52"
+                                                <TextBlock Text="{Binding Text}" FontSize="22" FontWeight="SemiBold" LineHeight="32" TextWrapping="Wrap" Opacity="0.46"
                                                     Foreground="{ThemeResource AureliaInactiveLyricBrush}" Visibility="{Binding Other}" />
-                                                <TextBlock FontSize="28" FontWeight="Bold" TextWrapping="Wrap"
+                                                <TextBlock FontSize="32" FontWeight="Bold" LineHeight="44" TextWrapping="Wrap"
                                                     Foreground="{ThemeResource AureliaActiveLyricBrush}" Visibility="{Binding Current}"
                                                     AutomationProperties.Name="{Binding Text}" local:KaraokeText.Frame="{Binding Frame}"
                                                     local:KaraokeText.PendingBrush="{ThemeResource AureliaPendingLyricBrush}"
@@ -961,8 +970,9 @@
                     </Grid>
                 </Button>
                 <ToggleButton x:Name="PlayerFavorite" Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Width="34" Height="34" Padding="0" IsEnabled="False" Click="FavoriteClicked"
-                    AutomationProperties.Name="Thích bài hát" ToolTipService.ToolTip="Thích bài hát">
+                    Width="34" Height="34" Padding="0" CornerRadius="17" Background="Transparent" BorderThickness="0"
+                    IsEnabled="False" Click="FavoriteClicked"
+                    AutomationProperties.Name="Thích bài hát" ToolTipService.ToolTip="Thích bài hát (F)">
                     <FontIcon x:Name="FavoriteIcon" Glyph="&#xEB51;" FontSize="17" />
                 </ToggleButton>
                 <StackPanel x:Name="PlayerTransport" Grid.Column="2" Orientation="Horizontal" Spacing="3"

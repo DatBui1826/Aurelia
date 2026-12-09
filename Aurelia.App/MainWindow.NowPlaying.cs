@@ -108,8 +108,9 @@ public sealed partial class MainWindow
         double width = args.NewSize.Width;
         double height = args.NewSize.Height;
         bool spread = width >= 740 && height >= 245;
-        double coverSize = spread ? Math.Clamp(Math.Min(width * 0.34, height - 110), 140, 340)
+        double coverSize = spread ? Math.Clamp(Math.Min(width * 0.36, height - 150), 200, 400)
             : height < 265 ? 48 : 66;
+        NowPlayingBody.ColumnSpacing = spread ? Math.Clamp(width * 0.04, 24, 56) : 12;
 
         NowCoverFrame.Width = coverSize;
         NowCoverFrame.Height = coverSize;
@@ -298,13 +299,18 @@ public sealed partial class MainWindow
                 return;
             }
             NowTitle.Text = tags.Title ?? TrackTitle.Text;
+            if (!string.IsNullOrWhiteSpace(tags.Title))
+            {
+                TrackTitle.Text = tags.Title;
+                AutomationProperties.SetName(PlayerTrack, $"Mở Đang phát · {TrackTitle.Text}");
+            }
             NowArtist.Text = string.Join(" · ", new[] { tags.Artist ?? tags.AlbumArtist, tags.Album }.OfType<string>());
             NowArtist.Visibility = NowArtist.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             _ = UpdateSmtcMetadataAsync(NowTitle.Text, tags.Artist ?? tags.AlbumArtist, tags.Album, bytes);
             if (bytes is not null)
             {
                 var cover = await DecodeCoverAsync(bytes, 720);
-                var ambient = await DecodeCoverAsync(bytes, 28);
+                var ambient = await DecodeCoverAsync(bytes, 72);
                 if (IsCurrentLyricsTrack(track))
                 {
                     NowCover.Source = cover;
