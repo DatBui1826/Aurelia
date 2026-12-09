@@ -120,28 +120,28 @@
                 BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="0,0,1,0">
                 <Grid RowDefinitions="*,Auto">
                     <StackPanel x:Name="SectionLinks" Orientation="Horizontal" Spacing="4" Padding="10,8">
-                        <Button x:Name="NavLibraryButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="8"
+                        <Button x:Name="NavLibraryButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="12"
                             Tag="{Binding ElementName=LibrarySection}" Click="ShowSectionClicked">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <FontIcon Glyph="&#xE8F1;" FontSize="15" />
                                 <TextBlock Text="Thư viện" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="NavPlaylistButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="8"
+                        <Button x:Name="NavPlaylistButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="12"
                             Tag="{Binding ElementName=PlaylistSection}" Click="ShowSectionClicked">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <FontIcon Glyph="&#xE90B;" FontSize="15" />
                                 <TextBlock Text="Playlist" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="NavAudioButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="8"
+                        <Button x:Name="NavAudioButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="12"
                             Tag="{Binding ElementName=AudioSection}" Click="ShowSectionClicked">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <FontIcon Glyph="&#xE9E9;" FontSize="15" />
                                 <TextBlock Text="Âm thanh" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="NavNowPlayingButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="8"
+                        <Button x:Name="NavNowPlayingButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="12"
                             Tag="{Binding ElementName=NowPlayingSection}" Click="ShowSectionClicked">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <FontIcon Glyph="&#xE768;" FontSize="15" />
@@ -240,12 +240,9 @@
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <TextBox x:Name="DriveSearchBox" PlaceholderText="Lọc nhanh bài, nghệ sĩ, album…" IsEnabled="False"
                                 AutomationProperties.Name="Tìm bài, nghệ sĩ, album hoặc tên file" TextChanged="DriveSearchChanged" />
-                            <ComboBox x:Name="LibraryFilterBox" Grid.Column="1" MinWidth="112" SelectedIndex="0"
-                                AutomationProperties.Name="Lọc chất lượng" SelectionChanged="LibraryFilterChanged">
-                                <ComboBoxItem Content="Tất cả" />
-                                <ComboBoxItem Content="Chỉ Hi-Res" ToolTipService.ToolTip="Hi-Res: 24 bit hoặc cao hơn, hoặc trên 44,1 kHz" />
-                                <ComboBoxItem x:Name="LibraryOfflineOption" Content="Ngoại tuyến" Visibility="Collapsed" />
-                            </ComboBox>
+                            <ComboBox x:Name="LibraryFilterBox" Grid.Column="1" MinWidth="165"
+                                DisplayMemberPath="Label" PlaceholderText="Tất cả thư mục"
+                                AutomationProperties.Name="Lọc theo thư mục con" SelectionChanged="LibraryFilterChanged" />
                             <ComboBox x:Name="LibrarySortBox" Grid.Column="2" MinWidth="195" SelectedIndex="0"
                                 AutomationProperties.Name="Sắp xếp thư viện" SelectionChanged="LibrarySortChanged">
                                 <ComboBoxItem Content="Gần đây" />
@@ -508,14 +505,23 @@
                         <ListView x:Name="PlaylistSongs" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="Bài hát trong playlist">
                             <ListView.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" MinHeight="50">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" MinHeight="56">
                                         <Button Style="{StaticResource SubtleButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                            Padding="4" MinHeight="44" Tag="{Binding}" Click="PlaylistSongClicked" IsEnabled="{Binding Available}"
+                                            Padding="6" MinHeight="52" Tag="{Binding}" Click="PlaylistSongClicked" IsEnabled="{Binding Available}"
                                             AutomationProperties.Name="{Binding PlayName}">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding Credits}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaMutedBrush}" />
-                                            </StackPanel>
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                                <Border Width="44" Height="44" CornerRadius="10" Background="{ThemeResource AureliaRailBrush}"
+                                                    BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1">
+                                                    <Grid>
+                                                        <SymbolIcon Symbol="Audio" Foreground="{ThemeResource AureliaMutedBrush}" />
+                                                        <Image Stretch="UniformToFill" DataContextChanged="LocalCoverChanged" />
+                                                    </Grid>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Credits}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaMutedBrush}" />
+                                                </StackPanel>
+                                            </Grid>
                                         </Button>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center" Visibility="{Binding EditVisibility}">
                                             <Button Style="{StaticResource SubtleButtonStyle}" MinWidth="32" MinHeight="36" Padding="4" Tag="{Binding}"
@@ -994,11 +1000,11 @@
                 </ToggleButton>
                 <StackPanel x:Name="PlayerTransport" Grid.Column="2" Orientation="Horizontal" Spacing="3"
                     HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Điều khiển phát">
-                    <ToggleButton x:Name="PlayerShuffle" Width="34" Height="34" Padding="0" IsEnabled="False"
+                    <ToggleButton x:Name="PlayerShuffle" Width="34" Height="34" Padding="0" CornerRadius="17" IsEnabled="False"
                         Click="ShufflePlaybackClicked" AutomationProperties.Name="Phát ngẫu nhiên" ToolTipService.ToolTip="Phát ngẫu nhiên">
                         <SymbolIcon Symbol="Shuffle" />
                     </ToggleButton>
-                    <Button x:Name="PlayerPrevious" Width="34" Height="34" Padding="0" IsEnabled="False" Style="{StaticResource SubtleButtonStyle}"
+                    <Button x:Name="PlayerPrevious" Width="34" Height="34" Padding="0" CornerRadius="17" IsEnabled="False" Style="{StaticResource SubtleButtonStyle}"
                         Click="PreviousTrackClicked" AutomationProperties.Name="Bài trước" ToolTipService.ToolTip="Bài trước">
                         <SymbolIcon Symbol="Previous" />
                     </Button>
@@ -1007,11 +1013,11 @@
                         AutomationProperties.Name="Phát" ToolTipService.ToolTip="Phát">
                         <SymbolIcon x:Name="PlaybackIcon" Symbol="Play" />
                     </Button>
-                    <Button x:Name="PlayerNext" Width="34" Height="34" Padding="0" IsEnabled="False" Style="{StaticResource SubtleButtonStyle}"
+                    <Button x:Name="PlayerNext" Width="34" Height="34" Padding="0" CornerRadius="17" IsEnabled="False" Style="{StaticResource SubtleButtonStyle}"
                         Click="NextTrackClicked" AutomationProperties.Name="Bài tiếp theo" ToolTipService.ToolTip="Bài tiếp theo">
                         <SymbolIcon Symbol="Next" />
                     </Button>
-                    <ToggleButton x:Name="PlayerRepeat" Width="34" Height="34" Padding="0" IsEnabled="False"
+                    <ToggleButton x:Name="PlayerRepeat" Width="34" Height="34" Padding="0" CornerRadius="17" IsEnabled="False"
                         Click="RepeatTrackClicked" AutomationProperties.Name="Lặp bài" ToolTipService.ToolTip="Lặp bài đang phát">
                         <SymbolIcon x:Name="PlayerRepeatIcon" Symbol="RepeatAll" />
                     </ToggleButton>

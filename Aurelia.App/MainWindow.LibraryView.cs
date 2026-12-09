@@ -19,6 +19,41 @@ public sealed partial class MainWindow
     private DriveLibraryCard? _artistPage;
     private LocalLibraryCard? _localAlbumPage;
     private LocalLibraryCard? _localArtistPage;
+    private bool _updatingSubfolderFilter;
+
+    private sealed record LocalSubfolderOption(string? SubfolderKey, string Label);
+
+    private void RefreshLocalSubfolderFilter()
+    {
+        if (LibraryFilterBox is null) return;
+        string? previousKey = (LibraryFilterBox.SelectedItem as LocalSubfolderOption)?.SubfolderKey;
+        string[] subfolders = LocalLibraryFilter.ListSubfolders(_localFolderTracks);
+        bool hasRootFiles = subfolders.Length > 0 && _localFolderTracks.Any(t => LocalLibraryFilter.SubfolderOf(t).Length == 0);
+
+        var options = new List<LocalSubfolderOption> { new(null, "Tất cả thư mục") };
+        foreach (string folder in subfolders)
+        {
+            options.Add(new(folder, folder));
+        }
+        if (hasRootFiles)
+        {
+            options.Add(new("", "Thư mục gốc"));
+        }
+
+        _updatingSubfolderFilter = true;
+        try
+        {
+            LibraryFilterBox.ItemsSource = options;
+            var match = previousKey is not null
+                ? options.FirstOrDefault(o => string.Equals(o.SubfolderKey, previousKey, StringComparison.OrdinalIgnoreCase))
+                : null;
+            LibraryFilterBox.SelectedItem = match ?? options[0];
+        }
+        finally
+        {
+            _updatingSubfolderFilter = false;
+        }
+    }
 
     private void LibraryTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
@@ -141,17 +176,17 @@ public sealed partial class MainWindow
             4 => LocalLibrarySort.QualityDesc,
             _ => LocalLibrarySort.Recent
         };
-        bool hiResOnly = LibraryFilterBox?.SelectedIndex == 1;
+        string? selectedSubfolder = (LibraryFilterBox?.SelectedItem as LocalSubfolderOption)?.SubfolderKey;
         string query = DriveSearchBox?.Text ?? "";
 
         var rows = LocalLibraryFilter.Apply(
             _localFolderTracks,
             query: query,
-            hiResOnly: hiResOnly,
             sort: sort,
             recentPaths: _recentLocalPaths,
             albumKey: _localAlbumPage?.AlbumKey,
-            artistKey: _localAlbumPage is null ? _localArtistPage?.ArtistKey : null);
+            artistKey: _localAlbumPage is null ? _localArtistPage?.ArtistKey : null,
+            subfolder: selectedSubfolder);
 
         DriveTracks.Visibility = Visibility.Collapsed;
         FavoritesPanel.Visibility = favorites ? Visibility.Visible : Visibility.Collapsed;
@@ -197,7 +232,7 @@ public sealed partial class MainWindow
                 : "Không có bài hát nào khớp bộ lọc hiện tại.";
         EmptyLibrary.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        var recent = detail is null && LibraryTabs.SelectedItem == LibraryAlbums && !hiResOnly && string.IsNullOrWhiteSpace(query)
+        var recent = detail is null && LibraryTabs.SelectedItem == LibraryAlbums && selectedSubfolder is null && string.IsNullOrWhiteSpace(query)
             ? _recentLocalPaths
                 .Select(p => _localFolderTracks.FirstOrDefault(t => string.Equals(t.Path, p, StringComparison.OrdinalIgnoreCase)))
                 .OfType<LocalFolderTrack>()

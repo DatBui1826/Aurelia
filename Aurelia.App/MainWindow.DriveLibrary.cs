@@ -79,7 +79,12 @@ public sealed partial class MainWindow
         }
     }
 
-    private void LibraryFilterChanged(object sender, SelectionChangedEventArgs args) => RenderUnifiedLibrary();
+    private void LibraryFilterChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_updatingSubfolderFilter) return;
+        ClearLibraryDetail();
+        RenderUnifiedLibrary();
+    }
 
     private async Task RefreshDrivePinSnapshotAsync()
     {
@@ -100,10 +105,6 @@ public sealed partial class MainWindow
     private void SetPinnedDriveTracks(IReadOnlySet<DriveTrackId>? pinned)
     {
         _pinnedDriveTracks = pinned;
-        if (pinned is null && ReferenceEquals(LibraryFilterBox.SelectedItem, LibraryOfflineOption))
-        {
-            LibraryFilterBox.SelectedIndex = 0;
-        }
     }
 
     private async Task RefreshDrivePinForTrackAsync(DriveTrack track)
@@ -131,14 +132,7 @@ public sealed partial class MainWindow
             updated.Remove(track.Id);
         }
         _pinnedDriveTracks = updated;
-        if (ReferenceEquals(LibraryFilterBox.SelectedItem, LibraryOfflineOption))
-        {
-            ApplyDriveLibraryFilter();
-        }
-        else
-        {
-            UpdateDriveControls();
-        }
+        UpdateDriveControls();
     }
 
     private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshChoices = false, bool selectFirst = false)
@@ -151,7 +145,7 @@ public sealed partial class MainWindow
 
         var recentState = CaptureRecentShelf();
         DriveTrackId? previousId = selectFirst ? null : SelectedDriveTrack?.Id;
-        bool onlyPinned = ReferenceEquals(LibraryFilterBox.SelectedItem, LibraryOfflineOption);
+        bool onlyPinned = false;
         string query = DriveSearchBox.Text;
 
         _applyingDriveFilter = true;

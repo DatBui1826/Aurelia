@@ -50,4 +50,30 @@ public sealed class LocalLibraryFilterTests
         Assert.Single(searched);
         Assert.Equal("Chuyến Xe", searched[0].DisplayTitle);
     }
+
+    [Fact]
+    public void ListsAndFiltersByTopLevelSubfolder()
+    {
+        LocalFolderTrack[] tracks =
+        [
+            new(@"D:\Music\Nhạc Việt\a.flac", @"Nhạc Việt\a.flac", TagTitle: "Bài Việt"),
+            new(@"D:\Music\Nhạc nước ngoài\Album\b.flac", @"Nhạc nước ngoài\Album\b.flac", TagTitle: "Foreign Song"),
+            new(@"D:\Music\JPOP&KPOP\c.flac", @"JPOP&KPOP\c.flac", TagTitle: "JPop Song"),
+            new(@"D:\Music\loose.flac", "loose.flac", TagTitle: "Root Song"),
+        ];
+
+        var folders = LocalLibraryFilter.ListSubfolders(tracks);
+        Assert.Equal(3, folders.Length);
+        Assert.Contains("Nhạc Việt", folders);
+        Assert.Contains("Nhạc nước ngoài", folders);
+        Assert.Contains("JPOP&KPOP", folders);
+
+        var onlyForeign = LocalLibraryFilter.Apply(tracks, subfolder: "Nhạc nước ngoài");
+        Assert.Single(onlyForeign);
+        Assert.Equal("Foreign Song", onlyForeign[0].DisplayTitle);
+
+        var onlyRoot = LocalLibraryFilter.Apply(tracks, subfolder: "");
+        Assert.Single(onlyRoot);
+        Assert.Equal("Root Song", onlyRoot[0].DisplayTitle);
+    }
 }

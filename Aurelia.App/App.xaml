@@ -140,19 +140,27 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources />
             </ResourceDictionary.MergedDictionaries>
+            <CornerRadius x:Key="ControlCornerRadius">12</CornerRadius>
+            <CornerRadius x:Key="OverlayCornerRadius">14</CornerRadius>
             <Style TargetType="TextBox">
                 <Setter Property="BorderBrush" Value="{ThemeResource AureliaControlBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="12" />
             </Style>
             <Style TargetType="ComboBox">
                 <Setter Property="BorderBrush" Value="{ThemeResource AureliaControlBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="12" />
+            </Style>
+            <Style TargetType="AutoSuggestBox">
+                <Setter Property="CornerRadius" Value="16" />
             </Style>
             <Style x:Key="AureliaSectionButtonStyle" TargetType="Button"
                 BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
                 <Setter Property="MinHeight" Value="36" />
+                <Setter Property="CornerRadius" Value="12" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

@@ -499,7 +499,7 @@ public sealed partial class MainWindow
         UpdateDriveFolderOfflineControls(ready);
         DriveAlbumFilterBox.IsEnabled = DriveSearchBox.IsEnabled && _driveLibrary.Albums.Count > 0;
         UpdateDriveAlbumOfflineControls(ready);
-        LibraryOfflineOption.IsEnabled = DriveSearchBox.IsEnabled && _pinnedDriveTracks is not null;
+        DriveSearchBox.IsEnabled = _localFolderTracks.Length > 0 || _driveLibrary.Count > 0;
         DriveQueueCheck.IsEnabled = ready && (DriveTracks.Items.Count > 0 || DriveQueueCheck.IsChecked == true);
         ReconnectDriveButton.IsEnabled = ready;
         DisconnectDriveButton.IsEnabled = ready && _driveConnected;

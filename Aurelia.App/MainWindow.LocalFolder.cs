@@ -141,13 +141,19 @@ public sealed partial class MainWindow
         if (sender is not Image image) return;
         image.Source = null;
         object? expectedContext = args is not null ? args.NewValue : image.DataContext;
-        LocalFolderTrack? track = expectedContext as LocalFolderTrack ?? (expectedContext as LocalLibraryCard)?.CoverTrack;
-        if (track is null) return;
+        string? audioPath = expectedContext switch
+        {
+            LocalFolderTrack localTrack => localTrack.Path,
+            LocalLibraryCard card => card.CoverTrack?.Path,
+            PlaylistSong song => song.Track?.Path ?? (File.Exists(song.Path) ? song.Path : null),
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(audioPath)) return;
         try
         {
             var bytes = await Task.Run(() =>
             {
-                using var file = TagLib.File.Create(track.Path, TagLib.ReadStyle.None);
+                using var file = TagLib.File.Create(audioPath, TagLib.ReadStyle.None);
                 return ReadCoverBytes(file.Tag);
             });
             if (bytes is null || _closing || !ReferenceEquals(image.DataContext, expectedContext)) return;
@@ -241,6 +247,7 @@ public sealed partial class MainWindow
         ShowLocalFolderPath(path);
         string folderDesc = _localFolders.Length > 1 ? $"{_localFolders.Length} thư mục" : path;
         LocalFolderStatus.Text = tracks.Length == 0 ? "Thư mục này chưa có file nhạc hỗ trợ." : $"{tracks.Length} bài hát · {folderDesc}";
+        RefreshLocalSubfolderFilter();
         RenderUnifiedLibrary();
         RefreshFavoritesView();
         RefreshPlaylistLibrary();

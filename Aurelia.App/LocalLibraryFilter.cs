@@ -36,6 +36,20 @@ internal static class LocalLibraryFilter
     public static string ArtistKeyOf(LocalFolderTrack track) =>
         NormalizeKey(track.Artist ?? track.AlbumArtist);
 
+    public static string SubfolderOf(LocalFolderTrack track)
+    {
+        if (string.IsNullOrWhiteSpace(track.RelativePath)) return "";
+        int sep = track.RelativePath.IndexOfAny(['\\', '/']);
+        return sep > 0 ? track.RelativePath[..sep].Trim() : "";
+    }
+
+    public static string[] ListSubfolders(IReadOnlyList<LocalFolderTrack> tracks) =>
+        tracks.Select(SubfolderOf)
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+
     public static LocalFolderTrack[] Apply(
         IReadOnlyList<LocalFolderTrack> tracks,
         string query = "",
@@ -43,12 +57,17 @@ internal static class LocalLibraryFilter
         LocalLibrarySort sort = LocalLibrarySort.Recent,
         IReadOnlyList<string>? recentPaths = null,
         string? albumKey = null,
-        string? artistKey = null)
+        string? artistKey = null,
+        string? subfolder = null)
     {
         string[] terms = DriveLibraryFilter.SearchKey(query)
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
         IEnumerable<LocalFolderTrack> filtered = tracks;
+        if (subfolder is not null)
+        {
+            filtered = filtered.Where(t => string.Equals(SubfolderOf(t), subfolder, StringComparison.OrdinalIgnoreCase));
+        }
         if (hiResOnly)
         {
             filtered = filtered.Where(t => t.IsHiRes);
