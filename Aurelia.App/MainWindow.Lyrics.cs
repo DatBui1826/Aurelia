@@ -23,13 +23,13 @@ public sealed partial class MainWindow
     private int _activeLyricsLine = -1;
     private LyricsDisplayLine[] _lyricsRows = [];
 
-    private sealed class LyricsDisplayLine(LrcLine line) : INotifyPropertyChanged
+    private sealed class LyricsDisplayLine(LrcLine line, LrcLine karaokeLine) : INotifyPropertyChanged
     {
         private TimeSpan _wordPosition = TimeSpan.MinValue;
         public event PropertyChangedEventHandler? PropertyChanged;
         public LrcLine Line { get; } = line;
         public string Text => Line.Text;
-        public KaraokeFrame Frame => new(Line, _wordPosition);
+        public KaraokeFrame Frame => new(karaokeLine, _wordPosition);
         public Visibility Current { get; private set; } = Visibility.Collapsed;
         public Visibility Other => Current == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
@@ -42,12 +42,49 @@ public sealed partial class MainWindow
 
         public void SetWordPosition(TimeSpan position)
         {
-            if (Line.Words.Any(word => word.StateAt(position) != word.StateAt(_wordPosition)))
+            if (karaokeLine.Words.Any(word => word.StateAt(position) != word.StateAt(_wordPosition)))
             {
                 _wordPosition = position;
                 PropertyChanged?.Invoke(this, new(nameof(Frame)));
             }
         }
+    }
+
+    private static LrcLine BuildKaraokeLine(LrcLine line, TimeSpan? nextTime)
+    {
+        if (line.Words.Count > 0 || string.IsNullOrWhiteSpace(line.Text))
+        {
+            return line;
+        }
+
+        string text = line.Text;
+        var spans = new List<(int Index, int Length)>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+            int start = i;
+            while (i < text.Length && !char.IsWhiteSpace(text[i])) i++;
+            if (i > start) spans.Add((start, i - start));
+        }
+        if (spans.Count == 0) return line;
+
+        double rawSeconds = nextTime is { } next && next > line.Time
+            ? (next - line.Time).TotalSeconds
+            : Math.Clamp(spans.Count * 0.42, 1.5, 5.5);
+        double durationSeconds = Math.Clamp(rawSeconds * 0.92, 0.9, 7.0);
+        int totalChars = spans.Sum(s => Math.Max(1, s.Length));
+        var words = new LrcWord[spans.Count];
+        double cursor = 0;
+        for (int w = 0; w < spans.Count; w++)
+        {
+            double slice = durationSeconds * Math.Max(1, spans[w].Length) / totalChars;
+            TimeSpan start = line.Time + TimeSpan.FromSeconds(cursor);
+            TimeSpan end = line.Time + TimeSpan.FromSeconds(cursor + slice);
+            words[w] = new LrcWord(spans[w].Index, spans[w].Length, start, end);
+            cursor += slice;
+        }
+        return line with { Words = words };
     }
 
     private sealed record LyricsTrack(string Key, string AudioPath, string Name, string? Sidecar,
@@ -346,7 +383,11 @@ public sealed partial class MainWindow
         NowWordSync.Visibility = lyrics?.HasWordTiming == true ? Visibility.Visible : Visibility.Collapsed;
         _lyricsOffset = offset;
         _activeLyricsLine = -1;
-        _lyricsRows = lyrics?.Lines.Select(line => new LyricsDisplayLine(line)).ToArray() ?? [];
+        _lyricsRows = lyrics is null ? [] : lyrics.Lines.Select((line, index) =>
+        {
+            TimeSpan? nextTime = index + 1 < lyrics.Lines.Count ? lyrics.Lines[index + 1].Time : null;
+            return new LyricsDisplayLine(line, BuildKaraokeLine(line, nextTime));
+        }).ToArray();
         LyricsLines.ItemsSource = _lyricsRows;
         LyricsLines.SelectedIndex = -1;
         LyricsLines.Visibility = lyrics is null ? Visibility.Collapsed : Visibility.Visible;
@@ -374,7 +415,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            SetLyrics(null, offset, "Lời thường · LRCLIB", online.Plain);
+            SetLyrics(null, offset, "Lời thường (không có mốc thời gian đồng bộ) · LRCLIB", online.Plain);
         }
     }
 
@@ -386,7 +427,7 @@ public sealed partial class MainWindow
         }
 
         int active = lyrics.FindActiveLine(position, _lyricsOffset);
-        if (active >= 0 && lyrics.HasWordTiming)
+        if (active >= 0)
         {
             _lyricsRows[active].SetWordPosition(lyrics.GetTimingPosition(position, _lyricsOffset));
         }
@@ -414,25 +455,32 @@ public sealed partial class MainWindow
 
     private void ScrollToActiveLyricsLine(bool animate = true)
     {
-        if (_activeLyricsLine < 0 || !LyricsAutoScroll.IsChecked || !LyricsPaneVisible)
+        int targetIndex = _activeLyricsLine;
+        if (targetIndex < 0 || targetIndex >= _lyricsRows.Length || !LyricsAutoScroll.IsChecked || !LyricsPaneVisible)
         {
             return;
         }
-        if (LyricsLines.ContainerFromIndex(_activeLyricsLine) is not FrameworkElement)
+        DispatcherQueue.TryEnqueue(() =>
         {
-            // Realize a row after a long seek before asking for its centered position.
-            LyricsLines.UpdateLayout();
-            LyricsLines.ScrollIntoView(_lyricsRows[_activeLyricsLine]);
-            LyricsLines.UpdateLayout();
-        }
-        if (LyricsLines.ContainerFromIndex(_activeLyricsLine) is FrameworkElement line)
-        {
-            line.StartBringIntoView(new BringIntoViewOptions
+            if (_closing || targetIndex != _activeLyricsLine || targetIndex >= _lyricsRows.Length || !LyricsAutoScroll.IsChecked || !LyricsPaneVisible)
             {
-                VerticalAlignmentRatio = 0.42,
-                AnimationDesired = animate && _nowUiSettings.AnimationsEnabled
-            });
-        }
+                return;
+            }
+            LyricsLines.UpdateLayout();
+            if (LyricsLines.ContainerFromIndex(targetIndex) is not FrameworkElement)
+            {
+                LyricsLines.ScrollIntoView(_lyricsRows[targetIndex], ScrollIntoViewAlignment.Leading);
+                LyricsLines.UpdateLayout();
+            }
+            if (LyricsLines.ContainerFromIndex(targetIndex) is FrameworkElement line)
+            {
+                line.StartBringIntoView(new BringIntoViewOptions
+                {
+                    VerticalAlignmentRatio = 0.42,
+                    AnimationDesired = animate && _nowUiSettings.AnimationsEnabled
+                });
+            }
+        });
     }
 
     private void UpdateLyricsOffsetLabel() => LyricsTiming.Text =

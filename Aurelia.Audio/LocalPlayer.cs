@@ -249,19 +249,20 @@ public sealed class LocalPlayer : IDisposable
         PlaybackSession? replacement = null;
         try
         {
-            if (MustReleaseOutputFirst(preferExclusive))
+            // Always release the active WASAPI session before seeking MediaFoundationReader
+            // to prevent concurrent reader access and COM deadlocks during rapid seeks.
+            if (_session is not null)
             {
                 previous = ReadOutputCheckpoint();
                 ReleaseOutputAt(previous.Value.Position);
             }
 
-            replacement = new PlaybackSession(reader, equalizer, preferExclusive, PreferredDeviceId);
             OutputCheckpoint current = previous ?? ReadOutputCheckpoint();
             TimeSpan target = ClampPosition(position ?? current.Position, track.Duration);
-            if (_session is not null)
-            {
-                previous = current;
-            }
+            reader.CurrentTime = target;
+            _startPosition = target == track.Duration ? target : reader.CurrentTime;
+            replacement = new PlaybackSession(reader, equalizer, preferExclusive, PreferredDeviceId);
+
             // Windows can change the default while a seek or EQ command is already in progress.
             bool changed = current.DeviceId is not null &&
                 !string.Equals(current.DeviceId, replacement.Player.DeviceId, StringComparison.Ordinal);
@@ -272,9 +273,6 @@ public sealed class LocalPlayer : IDisposable
                 return;
             }
 
-            ReleaseOutputAt(target);
-            reader.CurrentTime = target;
-            _startPosition = target == track.Duration ? target : reader.CurrentTime;
             replacement.LastPosition = _startPosition;
             var updatedTrack = track with
             {

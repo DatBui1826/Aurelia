@@ -68,7 +68,17 @@ public sealed partial class MainWindow
 
     private async void DriveClicked(object sender, RoutedEventArgs args)
     {
-        await RunDriveAsync("Chọn file FLAC hoặc thư mục Google Drive trong trình duyệt…", async (status, cancellationToken) =>
+        string? folder = _localFolderPath ?? await LoadLocalFolderAsync(choose: true);
+        if (folder is null || _closing)
+        {
+            ShowDriveStatus(InfoBarSeverity.Informational, "Hãy chọn thư mục trên máy để lưu nhạc tải từ Google Drive.");
+            return;
+        }
+
+        int downloaded = 0;
+        int skippedExisting = 0;
+        int failed = 0;
+        await RunDriveAsync("Chọn file FLAC hoặc thư mục Google Drive để tải thẳng về máy…", async (status, cancellationToken) =>
         {
             var result = await _drive.ImportAsync(status, cancellationToken);
             if (result is null)
@@ -77,45 +87,52 @@ public sealed partial class MainWindow
                 return;
             }
 
-            string? connectedAccount = null;
-            if (result.Tracks.Count > 0 || result.Folders.Count > 0)
+            _driveConnected = await Task.Run(() => _drive.GetConnectedAccountId() is not null, cancellationToken);
+            if (result.Tracks.Count == 0)
             {
-                connectedAccount = await Task.Run(_drive.GetConnectedAccountId, cancellationToken);
-                _driveConnected = connectedAccount is not null;
-                if (connectedAccount is not null && _driveQueue is { } queue && queue.AccountId != connectedAccount)
-                {
-                    _driveQueue = null;
-                }
-                await Task.Run(() => _library.SaveImport(result.Tracks, result.Folders, cancellationToken), cancellationToken);
-                await RefreshLibraryAsync(result.Tracks.FirstOrDefault());
-            }
-            if (_closing)
-            {
+                ShowDriveStatus(InfoBarSeverity.Warning, "Không tìm thấy file FLAC có thể tải trong các mục đã chọn.");
                 return;
             }
 
-            string message = result.Tracks.Count == 0 ? "Không tìm thấy FLAC có thể tải trong các mục đã chọn." :
-                $"Đã lưu {result.Tracks.Count} bài vào thư viện.";
-            if (result.Folders.Count > 0)
+            var playback = new DrivePlayback(_drive, _library, _cache);
+            for (int i = 0; i < result.Tracks.Count; i++)
             {
-                message += $" Đã ghi nhớ {result.Folders.Count} thư mục để cập nhật lại sau.";
-                if (result.EmptyFolders > 0)
+                cancellationToken.ThrowIfCancellationRequested();
+                var track = result.Tracks[i];
+                string targetCandidate = Path.Combine(folder, Path.GetFileName(track.Name));
+                if (File.Exists(targetCandidate) && track.Size > 0 && new FileInfo(targetCandidate).Length == track.Size)
                 {
-                    message += $" Có {result.EmptyFolders} thư mục không trả về file FLAC có thể tải.";
+                    skippedExisting++;
+                    continue;
                 }
-                if (connectedAccount != result.AccountId)
+
+                status.Report($"Đang tải ({i + 1}/{result.Tracks.Count}): {track.Name}…");
+                var progress = CreateDriveProgress(cancellationToken);
+                try
                 {
-                    message += " Bấm Kết nối lại và chọn tài khoản của thư mục để cập nhật sau.";
+                    await Task.Run(() => playback.DownloadToFolderAsync(track, folder, progress, cancellationToken), cancellationToken);
+                    downloaded++;
                 }
-                message += " Nếu còn thiếu bài, chọn file đó trực tiếp trong Google Picker.";
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception error) when (error is DriveException or IOException or UnauthorizedAccessException)
+                {
+                    failed++;
+                }
             }
-            if (result.Skipped > 0)
-            {
-                message += $" Đã bỏ qua {result.Skipped} mục không được hỗ trợ hoặc không còn truy cập được.";
-            }
-            bool incomplete = result.Tracks.Count == 0 || result.Skipped > 0 || result.EmptyFolders > 0;
-            ShowDriveStatus(incomplete ? InfoBarSeverity.Warning : InfoBarSeverity.Success, message);
-        });
+
+            string summary = $"Đã tải {downloaded} bài từ Google Drive vào thư mục trên máy.";
+            if (skippedExisting > 0) summary += $" Bỏ qua {skippedExisting} bài đã có sẵn.";
+            if (failed > 0) summary += $" {failed} bài không tải được.";
+            ShowDriveStatus(failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success, summary);
+        }, allowPlaybackControls: true);
+
+        if (!_closing && downloaded > 0)
+        {
+            await LoadLocalFolderAsync(choose: false);
+        }
     }
 
     private async void PlayDriveClicked(object sender, RoutedEventArgs args) => await PlaySelectedDriveAsync();
@@ -140,7 +157,7 @@ public sealed partial class MainWindow
         var tracks = LocalMusicFolder.Sort(_localFolderTracks.Where(item =>
             !string.Equals(item.Path, saved, StringComparison.OrdinalIgnoreCase)).Append(download));
         SetLocalFolder(folder, tracks);
-        LibraryTabs.SelectedItem = LibraryOnDevice;
+        LibraryTabs.SelectedItem = LibrarySongs;
         ShowSection(LibrarySection);
         await PlayLocalFolderTrackAsync(new LocalFolderQueue(_localFolderName, tracks, Array.IndexOf(tracks, download)));
     }

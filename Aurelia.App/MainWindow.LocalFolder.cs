@@ -31,7 +31,7 @@ public sealed partial class MainWindow
 
     private async Task<string?> LoadLocalFolderAsync(bool choose)
     {
-        if (_closing || _localFolderScan is not null || (choose && _driveCancellation is not null)) return null;
+        if (_closing || _localFolderScan is not null) return null;
         using var scan = new CancellationTokenSource();
         _localFolderScan = scan;
         UpdateDriveControls();
@@ -44,10 +44,6 @@ public sealed partial class MainWindow
             if (!choose)
             {
                 ShowLocalFolderPath(path);
-                if (_nowReturnSection is null && (LibraryTabs.SelectedItem is null || LibraryTabs.SelectedItem == LibraryAlbums))
-                {
-                    LibraryTabs.SelectedItem = LibraryOnDevice;
-                }
             }
 
             LocalFolderStatus.Text = "Đang đọc thư mục…";
@@ -104,6 +100,11 @@ public sealed partial class MainWindow
                     TagTitle = tags.Title,
                     Artist = tags.Artist ?? tags.AlbumArtist,
                     Album = tags.Album,
+                    AlbumArtist = tags.AlbumArtist,
+                    DiscNumber = tags.DiscNumber,
+                    TrackNumber = tags.TrackNumber,
+                    BitsPerSample = props.BitsPerSample,
+                    SampleRate = props.AudioSampleRate,
                     Quality = quality,
                     DurationText = duration
                 };
@@ -116,11 +117,13 @@ public sealed partial class MainWindow
         return enriched;
     }
 
-    private async void LocalCoverChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    private async void LocalCoverChanged(FrameworkElement sender, DataContextChangedEventArgs? args)
     {
         if (sender is not Image image) return;
         image.Source = null;
-        if (args.NewValue is not LocalFolderTrack track) return;
+        object? expectedContext = args is not null ? args.NewValue : image.DataContext;
+        LocalFolderTrack? track = expectedContext as LocalFolderTrack ?? (expectedContext as LocalLibraryCard)?.CoverTrack;
+        if (track is null) return;
         try
         {
             var bytes = await Task.Run(() =>
@@ -128,9 +131,9 @@ public sealed partial class MainWindow
                 using var file = TagLib.File.Create(track.Path, TagLib.ReadStyle.None);
                 return ReadCoverBytes(file.Tag);
             });
-            if (bytes is null || _closing || !ReferenceEquals(image.DataContext, track)) return;
-            var bitmap = await DecodeCoverAsync(bytes, 128);
-            if (!_closing && ReferenceEquals(image.DataContext, track))
+            if (bytes is null || _closing || !ReferenceEquals(image.DataContext, expectedContext)) return;
+            var bitmap = await DecodeCoverAsync(bytes, expectedContext is LocalLibraryCard ? 320 : 128);
+            if (!_closing && ReferenceEquals(image.DataContext, expectedContext))
             {
                 image.Source = bitmap;
             }
@@ -147,9 +150,9 @@ public sealed partial class MainWindow
         _localFolderTracks = tracks;
         _localFolderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         if (_localFolderName.Length == 0) _localFolderName = path;
-        LocalFolderFiles.ItemsSource = tracks;
         ShowLocalFolderPath(path);
-        LocalFolderStatus.Text = tracks.Length == 0 ? "Thư mục này chưa có file FLAC hoặc WAV." : $"{tracks.Length} bài hát";
+        LocalFolderStatus.Text = tracks.Length == 0 ? "Thư mục này chưa có file nhạc hỗ trợ." : $"{tracks.Length} bài hát · {path}";
+        RenderUnifiedLibrary();
         RefreshFavoritesView();
     }
 
@@ -162,16 +165,22 @@ public sealed partial class MainWindow
     private async void LocalFolderTrackClicked(object sender, ItemClickEventArgs args)
     {
         if (args.ClickedItem is not LocalFolderTrack track) return;
-        int index = Array.IndexOf(_localFolderTracks, track);
+        var list = LocalFolderFiles.ItemsSource as LocalFolderTrack[] ?? _localFolderTracks;
+        int index = Array.IndexOf(list, track);
+        if (index < 0)
+        {
+            list = _localFolderTracks;
+            index = Array.IndexOf(list, track);
+        }
         if (index >= 0)
         {
-            await PlayLocalFolderTrackAsync(new LocalFolderQueue(_localFolderName, _localFolderTracks, index));
+            await PlayLocalFolderTrackAsync(new LocalFolderQueue(_localFolderName, list, index));
         }
     }
 
     private async Task PlayLocalFolderTrackAsync(LocalFolderQueue queue, string? automaticOutput = null, bool? previous = null)
     {
-        if (_closing || _busy || _driveCancellation is not null) return;
+        if (_closing || _busy) return;
         var track = previous.HasValue ? queue.Peek(previous.Value) : queue.Current;
         if (track is null) return;
         _driveNoticeForPlayback = false;
@@ -182,8 +191,26 @@ public sealed partial class MainWindow
             if (previous.HasValue) queue.Move(previous.Value);
             queue.SetShuffle(_shufflePlayback);
             _localQueue = queue;
-            if (!_closing && ReferenceEquals(queue.Tracks, _localFolderTracks)) LocalFolderFiles.SelectedItem = track;
+            RememberLocalTrack(track.Path);
+            if (!_closing) LocalFolderFiles.SelectedItem = track;
         });
+    }
+
+    private void OpenTrackFolderClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is MenuFlyoutItem { Tag: LocalFolderTrack track } && File.Exists(track.Path))
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{track.Path}\"") { UseShellExecute = true });
+        }
+    }
+
+    private async void LocalTrackFavoriteClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: LocalFolderTrack track } && _favorites is not null)
+        {
+            string key = "local:" + track.Path.ToUpperInvariant();
+            await SetFavoriteStateAsync(key, !_favorites.Contains(key));
+        }
     }
 
     private async Task MoveLocalQueueAsync(bool previous, bool automatic)

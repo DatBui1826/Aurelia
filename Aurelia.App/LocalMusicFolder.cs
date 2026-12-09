@@ -2,7 +2,9 @@ namespace Aurelia.App;
 
 internal sealed record LocalFolderTrack(string Path, string RelativePath,
     string? TagTitle = null, string? Artist = null, string? Album = null,
-    string? Quality = null, string? DurationText = null)
+    string? Quality = null, string? DurationText = null,
+    DateTime LastWriteTimeUtc = default, int BitsPerSample = 0, int SampleRate = 0,
+    string? AlbumArtist = null, uint DiscNumber = 0, uint TrackNumber = 0)
 {
     public string Name => System.IO.Path.GetFileName(Path);
     public string DisplayTitle => TagTitle ?? System.IO.Path.GetFileNameWithoutExtension(Path);
@@ -10,6 +12,8 @@ internal sealed record LocalFolderTrack(string Path, string RelativePath,
     public string DisplayCredits => Credits.Length > 0 ? Credits : RelativePath;
     public string DisplayQuality => Quality ?? System.IO.Path.GetExtension(Path).TrimStart('.').ToUpperInvariant();
     public string DisplayDuration => DurationText ?? "";
+    public bool IsHiRes => Aurelia.Audio.TrackFormat.IsHighResolution(BitsPerSample, SampleRate);
+    public string Label => $"{DisplayTitle} · {DisplayCredits}";
 }
 
 internal static class LocalMusicFolder
@@ -57,7 +61,8 @@ internal static class LocalMusicFolder
             string extension = Path.GetExtension(file);
             if (Aurelia.Audio.LocalPlayer.IsSupportedExtension(extension))
             {
-                tracks.Add(new LocalFolderTrack(file, Path.GetRelativePath(path, file)));
+                DateTime modified = File.GetLastWriteTimeUtc(file);
+                tracks.Add(new LocalFolderTrack(file, Path.GetRelativePath(path, file), LastWriteTimeUtc: modified));
             }
         }
         return Sort(tracks);

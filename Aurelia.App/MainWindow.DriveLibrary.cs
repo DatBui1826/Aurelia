@@ -45,7 +45,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private void DriveSearchChanged(object sender, TextChangedEventArgs args) => ApplyDriveLibraryFilter();
+    private void DriveSearchChanged(object sender, TextChangedEventArgs args) => RenderUnifiedLibrary();
 
     private async void DriveFolderChanged(object sender, SelectionChangedEventArgs args)
     {
@@ -79,14 +79,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void LibraryFilterChanged(object sender, SelectionChangedEventArgs args)
-    {
-        ApplyDriveLibraryFilter();
-        if (LibraryOfflineOption is not null && ReferenceEquals(LibraryFilterBox?.SelectedItem, LibraryOfflineOption))
-        {
-            await RefreshDrivePinSnapshotAsync();
-        }
-    }
+    private void LibraryFilterChanged(object sender, SelectionChangedEventArgs args) => RenderUnifiedLibrary();
 
     private async Task RefreshDrivePinSnapshotAsync()
     {
@@ -151,7 +144,7 @@ public sealed partial class MainWindow
     private void ApplyDriveLibraryFilter(DriveTrackId? selectedId = null, bool refreshChoices = false, bool selectFirst = false)
     {
         if (_closing || _applyingDriveFilter || DriveSearchBox is null || DriveAlbumFilterBox is null ||
-            DriveFolderFilterBox is null || LibraryFilterBox is null || DriveTracks is null || LibraryCards is null || LocalFolderPanel is null)
+            DriveFolderFilterBox is null || LibraryFilterBox is null || DriveTracks is null || LibraryCards is null)
         {
             return;
         }

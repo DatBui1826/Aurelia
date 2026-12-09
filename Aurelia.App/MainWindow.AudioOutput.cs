@@ -91,7 +91,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var interval = TimeSpan.FromMilliseconds(snapshot.IsPlaying && _lyrics?.HasWordTiming == true &&
+        var interval = TimeSpan.FromMilliseconds(snapshot.IsPlaying && _lyrics is not null &&
             LyricsPaneVisible ? 40 : 150);
         if (_displayTimer.Interval != interval) _displayTimer.Interval = interval;
 

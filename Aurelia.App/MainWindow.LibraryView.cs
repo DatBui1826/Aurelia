@@ -14,26 +14,31 @@ namespace Aurelia.App;
 public sealed partial class MainWindow
 {
     private readonly List<DriveTrackId> _recentDriveTracks = [];
+    private readonly List<string> _recentLocalPaths = [];
     private DriveLibraryCard? _albumPage;
     private DriveLibraryCard? _artistPage;
+    private LocalLibraryCard? _localAlbumPage;
+    private LocalLibraryCard? _localArtistPage;
 
     private void LibraryTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (LibraryCards is null || DriveTracks is null)
+        if (LibraryCards is null || LocalFolderFiles is null)
         {
             return;
         }
         ClearLibraryDetail();
-        ApplyDriveLibraryFilter();
+        RenderUnifiedLibrary();
     }
 
-    private void LibrarySortChanged(object sender, SelectionChangedEventArgs args) => ApplyDriveLibraryFilter();
+    private void LibrarySortChanged(object sender, SelectionChangedEventArgs args) => RenderUnifiedLibrary();
 
     private void ClearLibraryDetail()
     {
         bool hadAlbum = _albumPage is not null;
         _albumPage = null;
         _artistPage = null;
+        _localAlbumPage = null;
+        _localArtistPage = null;
         if (hadAlbum)
         {
             SelectLibraryAlbum(null);
@@ -42,11 +47,30 @@ public sealed partial class MainWindow
 
     private void LibraryCardClicked(object sender, ItemClickEventArgs args)
     {
-        if (args.ClickedItem is not DriveLibraryCard card)
+        if (args.ClickedItem is LocalLibraryCard localCard)
         {
+            OpenLocalLibraryCard(localCard);
             return;
         }
-        OpenLibraryCard(card);
+        if (args.ClickedItem is DriveLibraryCard card)
+        {
+            OpenLibraryCard(card);
+        }
+    }
+
+    private void OpenLocalLibraryCard(LocalLibraryCard card)
+    {
+        if (card.ArtistKey is not null)
+        {
+            _localArtistPage = card;
+            _localAlbumPage = null;
+        }
+        else
+        {
+            _localAlbumPage = card;
+        }
+        RenderUnifiedLibrary();
+        LibraryDetail.StartBringIntoView();
     }
 
     private void OpenLibraryCard(DriveLibraryCard card)
@@ -66,7 +90,15 @@ public sealed partial class MainWindow
 
     private void LibraryBackClicked(object sender, RoutedEventArgs args)
     {
-        if (_albumPage is not null)
+        if (_localAlbumPage is not null)
+        {
+            _localAlbumPage = null;
+        }
+        else if (_localArtistPage is not null)
+        {
+            _localArtistPage = null;
+        }
+        else if (_albumPage is not null)
         {
             _albumPage = null;
             SelectLibraryAlbum(null);
@@ -75,8 +107,159 @@ public sealed partial class MainWindow
         {
             _artistPage = null;
         }
-        ApplyDriveLibraryFilter();
+        RenderUnifiedLibrary();
         LibraryTabs.SelectedItem?.Focus(FocusState.Programmatic);
+    }
+
+    private void RememberLocalTrack(string path)
+    {
+        _recentLocalPaths.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        _recentLocalPaths.Insert(0, path);
+        if (_recentLocalPaths.Count > 8)
+        {
+            _recentLocalPaths.RemoveAt(8);
+        }
+        RenderUnifiedLibrary();
+    }
+
+    private void RenderUnifiedLibrary()
+    {
+        if (_closing || LibraryCards is null || LocalFolderFiles is null || FavoritesPanel is null || LibraryTabs is null)
+        {
+            return;
+        }
+
+        bool favorites = LibraryTabs.SelectedItem == LibraryFavorites;
+        bool songsTab = LibraryTabs.SelectedItem == LibrarySongs;
+        bool showSongs = _localAlbumPage is not null || songsTab;
+
+        LocalLibrarySort sort = (LibrarySortBox?.SelectedIndex ?? 0) switch
+        {
+            1 => LocalLibrarySort.NameAsc,
+            2 => LocalLibrarySort.ModifiedNewest,
+            3 => LocalLibrarySort.ModifiedOldest,
+            4 => LocalLibrarySort.QualityDesc,
+            _ => LocalLibrarySort.Recent
+        };
+        bool hiResOnly = LibraryFilterBox?.SelectedIndex == 1;
+        string query = DriveSearchBox?.Text ?? "";
+
+        var rows = LocalLibraryFilter.Apply(
+            _localFolderTracks,
+            query: query,
+            hiResOnly: hiResOnly,
+            sort: sort,
+            recentPaths: _recentLocalPaths,
+            albumKey: _localAlbumPage?.AlbumKey,
+            artistKey: _localAlbumPage is null ? _localArtistPage?.ArtistKey : null);
+
+        DriveTracks.Visibility = Visibility.Collapsed;
+        FavoritesPanel.Visibility = favorites ? Visibility.Visible : Visibility.Collapsed;
+        LibraryCards.Visibility = !favorites && !showSongs ? Visibility.Visible : Visibility.Collapsed;
+        LocalFolderFiles.Visibility = !favorites && showSongs ? Visibility.Visible : Visibility.Collapsed;
+        LibraryHeader.Visibility = favorites ? Visibility.Collapsed : Visibility.Visible;
+        if (DriveSearchBox is not null) DriveSearchBox.IsEnabled = _localFolderTracks.Length > 0;
+        if (favorites)
+        {
+            RefreshFavoritesView();
+            return;
+        }
+
+        var detail = _localAlbumPage ?? _localArtistPage;
+        LibraryDetail.Visibility = detail is null ? Visibility.Collapsed : Visibility.Visible;
+        LibraryDetailTitle.Text = detail?.Title ?? "";
+        LibraryDetailArt.Visibility = _localAlbumPage is null ? Visibility.Collapsed : Visibility.Visible;
+        LibraryDetailArt.DataContext = _localAlbumPage;
+        LibraryAlbumArtist.Text = _localAlbumPage?.CoverTrack?.AlbumArtist ?? _localAlbumPage?.CoverTrack?.Artist ?? "";
+        LibraryAlbumArtist.Visibility = LibraryAlbumArtist.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        int count;
+        if (!showSongs)
+        {
+            bool artists = _localArtistPage is null && LibraryTabs.SelectedItem == LibraryArtists;
+            var cards = artists ? LocalLibraryFilter.GroupArtists(rows, sort) : LocalLibraryFilter.GroupAlbums(rows, sort);
+            LibraryCards.ItemsSource = cards;
+            count = cards.Length;
+            LibraryCount.Text = $"{count} {(artists ? "nghệ sĩ" : "album")} · {rows.Length} bài hát";
+        }
+        else
+        {
+            LocalFolderFiles.ItemsSource = rows;
+            count = rows.Length;
+            LibraryCount.Text = $"{count} bài hát";
+        }
+
+        LibraryCount.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        EmptyLibrary.Text = _localFolderPath is null
+            ? "Chọn thư mục nhạc trên máy hoặc bấm Tải từ Drive để bắt đầu nghe."
+            : _localFolderTracks.Length == 0
+                ? "Thư mục hiện tại chưa có file nhạc hỗ trợ (FLAC, WAV, ALAC, AIFF, MP3)."
+                : "Không có bài hát nào khớp bộ lọc hiện tại.";
+        EmptyLibrary.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var recent = detail is null && LibraryTabs.SelectedItem == LibraryAlbums && !hiResOnly && string.IsNullOrWhiteSpace(query)
+            ? _recentLocalPaths
+                .Select(p => _localFolderTracks.FirstOrDefault(t => string.Equals(t.Path, p, StringComparison.OrdinalIgnoreCase)))
+                .OfType<LocalFolderTrack>()
+                .ToArray()
+            : [];
+        UpdateLocalRecentShelf(recent);
+    }
+
+    private void UpdateLocalRecentShelf(LocalFolderTrack[] recent)
+    {
+        var children = LibraryRecentTracks.Children;
+        if (children.OfType<Button>().Select(b => b.Tag).SequenceEqual(recent)) return;
+
+        children.Clear();
+        foreach (var track in recent)
+        {
+            var coverBorder = new Border
+            {
+                Width = 36, Height = 36, CornerRadius = new CornerRadius(7),
+                Background = GetThemeBrush("AureliaRailBrush")
+            };
+            var coverGrid = new Grid();
+            coverGrid.Children.Add(new SymbolIcon(Symbol.Audio) { Foreground = GetThemeBrush("AureliaMutedBrush") });
+            var coverImage = new Image { Stretch = Stretch.UniformToFill, DataContext = track };
+            coverImage.DataContextChanged += LocalCoverChanged;
+            LocalCoverChanged(coverImage, null!);
+            coverGrid.Children.Add(coverImage);
+            coverBorder.Child = coverGrid;
+
+            var titleText = new TextBlock { Text = track.DisplayTitle, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+            var subText = new TextBlock { Text = track.DisplayCredits, FontSize = 11, Foreground = GetThemeBrush("AureliaMutedBrush"), TextTrimming = TextTrimming.CharacterEllipsis };
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+            textStack.Children.Add(titleText);
+            textStack.Children.Add(subText);
+
+            var layout = new Grid { ColumnSpacing = 9 };
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(textStack, 1);
+            layout.Children.Add(coverBorder);
+            layout.Children.Add(textStack);
+
+            var button = new Button
+            {
+                Width = 216, MinHeight = 52, Padding = new Thickness(7),
+                CornerRadius = new CornerRadius(11),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Background = GetThemeBrush("AureliaSurfaceBrush"),
+                BorderBrush = GetThemeBrush("AureliaBorderBrush"),
+                BorderThickness = new Thickness(1),
+                Tag = track,
+                Content = layout
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, track.Label);
+            button.Click += async (_, _) =>
+            {
+                int index = Array.IndexOf(_localFolderTracks, track);
+                if (index >= 0) await PlayLocalFolderTrackAsync(new LocalFolderQueue(_localFolderName, _localFolderTracks, index));
+            };
+            children.Add(button);
+        }
+        LibraryRecent.Visibility = recent.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SelectLibraryAlbum(DriveAlbumId? id)
@@ -109,58 +292,7 @@ public sealed partial class MainWindow
 
     private void RenderLibrary(IReadOnlyList<DriveLibraryEntry> rows)
     {
-        bool onDevice = LibraryTabs.SelectedItem == LibraryOnDevice;
-        bool favorites = LibraryTabs.SelectedItem == LibraryFavorites;
-        bool songs = _albumPage is not null || LibraryTabs.SelectedItem == LibrarySongs;
-        ListViewBase active = songs ? DriveTracks : LibraryCards;
-        ListViewBase inactive = songs ? LibraryCards : DriveTracks;
-        if (active.Header is null)
-        {
-            inactive.Header = null;
-            active.Header = LibraryHeader;
-        }
-        inactive.Visibility = Visibility.Collapsed;
-        active.Visibility = onDevice || favorites ? Visibility.Collapsed : Visibility.Visible;
-        LocalFolderPanel.Visibility = onDevice ? Visibility.Visible : Visibility.Collapsed;
-        FavoritesPanel.Visibility = favorites ? Visibility.Visible : Visibility.Collapsed;
-        DriveButton.Visibility = onDevice || favorites ? Visibility.Collapsed : Visibility.Visible;
-        ManageDriveLibraryButton.Visibility = DriveButton.Visibility;
-        if (favorites) RefreshFavoritesView();
-
-        var detail = _albumPage ?? _artistPage;
-        LibraryDetail.Visibility = detail is null ? Visibility.Collapsed : Visibility.Visible;
-        LibraryDetailTitle.Text = detail?.Title ?? "";
-        LibraryDetailArt.Visibility = _albumPage is null ? Visibility.Collapsed : Visibility.Visible;
-        LibraryDetailArt.DataContext = _albumPage;
-        AudioFileTags? tags = _albumPage?.Rows[0].Tags;
-        LibraryAlbumArtist.Text = tags?.AlbumArtist ?? tags?.Artist ?? "";
-        LibraryAlbumArtist.Visibility = LibraryAlbumArtist.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        DriveTrackActions.Visibility = songs && rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        int count = rows.Count;
-        if (!songs)
-        {
-            bool artists = _artistPage is null && LibraryTabs.SelectedItem == LibraryArtists;
-            var cards = artists ? DriveLibraryFilter.GroupArtists(rows) : _driveLibrary.GroupAlbums(rows);
-            if (LibrarySortBox?.SelectedIndex == 1)
-            {
-                cards = cards.OrderBy(card => card.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
-            }
-            LibraryCards.ItemsSource = cards;
-            count = cards.Count;
-            LibraryCount.Text = $"{count} {(artists ? "nghệ sĩ" : "album")} · {rows.Count} bài hát";
-        }
-        else
-        {
-            LibraryCount.Text = $"{count} bài hát";
-        }
-        LibraryCount.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        EmptyLibrary.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        DriveLibraryEntry[] recent = detail is null && LibraryTabs.SelectedItem == LibraryAlbums && LibraryFilterBox.SelectedIndex == 0
-            ? _recentDriveTracks.Select(id => rows.FirstOrDefault(row => row.Track.Id == id)).OfType<DriveLibraryEntry>().ToArray()
-            : [];
-        UpdateRecentShelf(recent);
+        RenderUnifiedLibrary();
     }
 
     private void UpdateRecentShelf(DriveLibraryEntry[] recent)

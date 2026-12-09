@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
     private bool _busy;
     private bool _closing;
     private bool _updatingTimeline;
+    private TimeSpan? _pendingSeekTarget;
     private bool _showRemainingTime;
     private DateTimeOffset? _sleepDeadline;
     private bool _sleepAtTrackEnd;
@@ -247,7 +248,7 @@ public sealed partial class MainWindow : Window
         if (items[0] is StorageFolder folder)
         {
             ShowSection(LibrarySection);
-            LibraryTabs.SelectedItem = LibraryOnDevice;
+            LibraryTabs.SelectedItem = LibraryAlbums;
             var tracks = await Task.Run(() =>
             {
                 var found = LocalMusicFolder.Read(folder.Path);
@@ -487,24 +488,47 @@ public sealed partial class MainWindow : Window
 
     private void TimelineChanged(object sender, RangeBaseValueChangedEventArgs args)
     {
-        if (_updatingTimeline || _busy || _player.Track is null)
+        if (_updatingTimeline || _player.Track is null)
         {
             return;
         }
 
-        Elapsed.Text = FormatTime(TimeSpan.FromSeconds(args.NewValue));
+        TimeSpan target = TimeSpan.FromSeconds(args.NewValue);
+        Elapsed.Text = FormatTime(target);
+        if (_showRemainingTime)
+        {
+            UpdateDurationText(_player.Track.Duration, target);
+        }
+        if (_busy)
+        {
+            _pendingSeekTarget = target;
+            return;
+        }
+
+        _pendingSeekTarget = null;
         _seekTimer.Stop();
         _seekTimer.Start();
     }
 
     private async Task SeekAsync()
     {
+        if (_busy || _closing || _player.Track is null)
+        {
+            return;
+        }
+
         bool restoreFocus = Timeline.FocusState == FocusState.Keyboard;
-        TimeSpan target = TimeSpan.FromSeconds(Timeline.Value);
+        TimeSpan target = _pendingSeekTarget ?? TimeSpan.FromSeconds(Timeline.Value);
+        _pendingSeekTarget = null;
         await RunCommandAsync(() => Task.Run(() => _player.Seek(target)));
         if (restoreFocus && !_closing && Timeline.IsEnabled)
         {
             Timeline.Focus(FocusState.Keyboard);
+        }
+        if (_pendingSeekTarget is not null && !_closing && !_busy)
+        {
+            _seekTimer.Stop();
+            _seekTimer.Start();
         }
     }
 
