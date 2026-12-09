@@ -384,6 +384,7 @@ public sealed partial class MainWindow : Window
         SectionContent.Visibility = NavigationRail.Visibility;
         NowPlayingSection.Visibility = nowPlaying ? Visibility.Visible : Visibility.Collapsed;
         SetTitleBar(nowPlaying ? NowPlayingTopBar : ShellHeader);
+        SetVisualizerActive(nowPlaying);
         UpdateNowDriveStatus();
         if (nowPlaying)
         {
@@ -722,6 +723,7 @@ public sealed partial class MainWindow : Window
         _openedLyricsTrack?.Prefetch?.Dispose();
         _displayTimer.Stop();
         _seekTimer.Stop();
+        _visualizerTimer?.Stop();
         _outputDevices?.Dispose();
         if (!_busy)
         {

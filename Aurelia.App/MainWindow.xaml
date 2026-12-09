@@ -10,7 +10,40 @@
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="FocusGlobalSearch" />
         </Grid.KeyboardAccelerators>
         <Image x:Name="GlobalAmbientArt" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0.34" IsHitTestVisible="False" />
-        <Border Grid.RowSpan="4" Background="{ThemeResource AureliaImmersiveVeilBrush}" IsHitTestVisible="False" />
+        <Grid x:Name="VisualizerLayer" Grid.RowSpan="4" Visibility="Collapsed" IsHitTestVisible="False" Background="#FF0C0912">
+            <Canvas x:Name="VisualizerCanvas" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                <Ellipse x:Name="VisualizerOrb0" Width="640" Height="640" RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <CompositeTransform x:Name="VisualizerTransform0" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse x:Name="VisualizerOrb1" Width="600" Height="600" RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <CompositeTransform x:Name="VisualizerTransform1" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse x:Name="VisualizerOrb2" Width="620" Height="620" RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <CompositeTransform x:Name="VisualizerTransform2" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse x:Name="VisualizerOrb3" Width="560" Height="560" RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <CompositeTransform x:Name="VisualizerTransform3" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+            </Canvas>
+            <Border>
+                <Border.Background>
+                    <RadialGradientBrush Center="0.5,0.45" GradientOrigin="0.5,0.45" RadiusX="0.78" RadiusY="0.78">
+                        <GradientStop Color="#14090710" Offset="0" />
+                        <GradientStop Color="#66090710" Offset="0.72" />
+                        <GradientStop Color="#A8090710" Offset="1" />
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+        </Grid>
+        <Border x:Name="GlobalVeil" Grid.RowSpan="4" Background="{ThemeResource AureliaImmersiveVeilBrush}" IsHitTestVisible="False" />
         <Border Grid.RowSpan="4" IsHitTestVisible="False">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -704,50 +737,21 @@
                     <KeyboardAccelerator Key="Escape" ScopeOwner="{Binding ElementName=NowPlayingSection}"
                         Invoked="DismissNowPlayingAccelerator" />
                 </Grid.KeyboardAccelerators>
-                <Image x:Name="NowAmbientArt" Grid.RowSpan="2" Stretch="UniformToFill" Opacity="0.18" IsHitTestVisible="False" />
-                <Grid x:Name="NowPlayingTopBar" Padding="18,12,152,6" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8"
+                <Image x:Name="NowAmbientArt" Grid.RowSpan="2" Stretch="UniformToFill" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False" />
+                <Grid x:Name="NowPlayingTopBar" Padding="18,12,152,6" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8"
                     Background="Transparent">
-                    <Button x:Name="DismissNowPlayingButton" MinHeight="34" CornerRadius="17" Padding="12,5"
-                        Background="{ThemeResource AureliaGlassPillBrush}" BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1"
+                    <Button x:Name="DismissNowPlayingButton" Width="36" Height="36" CornerRadius="18" Padding="0"
+                        Style="{StaticResource SubtleButtonStyle}"
                         Click="DismissNowPlayingClicked" ToolTipService.ToolTip="Thu xuống (Esc)" AutomationProperties.Name="Thu xuống">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE70D;" FontSize="12" />
-                            <TextBlock Text="Thu xuống" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <FontIcon Glyph="&#xE70D;" FontSize="15" />
                     </Button>
-                    <Button x:Name="BackToActiveLyricButton" Grid.Column="2" MinHeight="34" CornerRadius="17" Padding="12,5"
-                        Background="{ThemeResource AureliaGlassPillBrush}" BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1"
-                        Click="BackToActiveLyricClicked" Visibility="Collapsed"
-                        AutomationProperties.Name="Về dòng đang hát" ToolTipService.ToolTip="Cuộn về dòng đang hát và bật tự cuộn">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE72C;" FontSize="12" />
-                            <TextBlock Text="Về dòng đang hát" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <DropDownButton x:Name="LyricsTrackControls" Grid.Column="3" Content="Tùy chọn lời" MinHeight="34" CornerRadius="17"
-                        Background="{ThemeResource AureliaGlassPillBrush}" BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1"
-                        VerticalAlignment="Center" Visibility="Collapsed">
-                        <DropDownButton.Flyout>
-                            <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem x:Name="SearchLyricsOnlineButton" Text="Tìm lại lời trên LRCLIB…" Click="SearchLyricsOnlineClicked" />
-                                <MenuFlyoutItem x:Name="ChooseLyricsButton" Text="Chọn file lời (.lrc)…" Click="ChooseLyricsClicked" />
-                                <ToggleMenuFlyoutItem x:Name="LyricsAutoScroll" Text="Tự cuộn lời" IsChecked="True"
-                                    Click="LyricsAutoScrollClicked" />
-                                <MenuFlyoutSubItem x:Name="LyricsTiming" Text="Độ lệch · 0 ms" Visibility="Collapsed">
-                                    <MenuFlyoutItem x:Name="AdvanceLyricsButton" Text="Hiện lời sớm hơn 100 ms" Click="AdvanceLyricsClicked" />
-                                    <MenuFlyoutItem x:Name="DelayLyricsButton" Text="Hiện lời trễ hơn 100 ms" Click="DelayLyricsClicked" />
-                                    <MenuFlyoutItem x:Name="ResetLyricsButton" Text="Đặt lại độ lệch" Click="ResetLyricsClicked" />
-                                </MenuFlyoutSubItem>
-                            </MenuFlyout>
-                        </DropDownButton.Flyout>
-                    </DropDownButton>
-                    <Button x:Name="NowOpenButton" Grid.Column="4" Content="Mở file" MinHeight="34" CornerRadius="17"
+                    <Button x:Name="NowOpenButton" Grid.Column="2" Content="Mở file" MinHeight="34" CornerRadius="17"
                         Background="{ThemeResource AureliaGlassPillBrush}" BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1"
                         AutomationProperties.Name="Mở file trên máy" Click="OpenClicked" />
                 </Grid>
 
                 <Grid x:Name="NowPlayingBody" Grid.Row="1" Padding="36,12,36,16" RowDefinitions="Auto,*"
-                    ColumnDefinitions="Auto,*" RowSpacing="12" ColumnSpacing="48" MaxWidth="1480"
+                    ColumnDefinitions="Auto,*" RowSpacing="12" ColumnSpacing="72" MaxWidth="1480"
                     SizeChanged="NowPlayingSizeChanged">
                     <Grid x:Name="NowRecord" Grid.ColumnSpan="2" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*"
                         ColumnSpacing="14" RowSpacing="14" VerticalAlignment="Center">
@@ -794,6 +798,19 @@
 
                             <Grid x:Name="NowLyricsHost" Grid.Row="1">
                             <Grid x:Name="NowLyricsPanel" RowDefinitions="Auto,*">
+                                <Grid.ContextFlyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem x:Name="SearchLyricsOnlineButton" Text="Tìm lại lời trên LRCLIB…" Click="SearchLyricsOnlineClicked" />
+                                        <MenuFlyoutItem x:Name="ChooseLyricsButton" Text="Chọn file lời (.lrc)…" Click="ChooseLyricsClicked" />
+                                        <ToggleMenuFlyoutItem x:Name="LyricsAutoScroll" Text="Tự cuộn lời" IsChecked="True"
+                                            Click="LyricsAutoScrollClicked" />
+                                        <MenuFlyoutSubItem x:Name="LyricsTiming" Text="Độ lệch · 0 ms" Visibility="Collapsed">
+                                            <MenuFlyoutItem x:Name="AdvanceLyricsButton" Text="Hiện lời sớm hơn 100 ms" Click="AdvanceLyricsClicked" />
+                                            <MenuFlyoutItem x:Name="DelayLyricsButton" Text="Hiện lời trễ hơn 100 ms" Click="DelayLyricsClicked" />
+                                            <MenuFlyoutItem x:Name="ResetLyricsButton" Text="Đặt lại độ lệch" Click="ResetLyricsClicked" />
+                                        </MenuFlyoutSubItem>
+                                    </MenuFlyout>
+                                </Grid.ContextFlyout>
                                 <StackPanel Margin="12,0,12,10" Spacing="4">
                                     <TextBlock x:Name="LyricsEmpty" Text="Mở một bài để xem lời bài hát." TextWrapping="Wrap"
                                         Foreground="{ThemeResource AureliaMutedBrush}" />
@@ -945,7 +962,7 @@
             <InfoBar x:Name="ErrorNotice" IsOpen="False" Severity="Error" Title="Không thể phát nhạc" />
         </StackPanel>
 
-        <Border Grid.Row="3" Padding="14,8" BorderThickness="0,1,0,0"
+        <Border x:Name="PlayerBarContainer" Grid.Row="3" Padding="14,8" BorderThickness="0,1,0,0"
             BorderBrush="{ThemeResource AureliaBorderBrush}" Background="{ThemeResource AureliaSurfaceBrush}">
             <Grid x:Name="PlayerBar" ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto,Auto"
                 ColumnSpacing="10" RowSpacing="4" AutomationProperties.Name="Thanh phát">

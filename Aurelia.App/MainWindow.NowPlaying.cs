@@ -110,7 +110,7 @@ public sealed partial class MainWindow
         bool spread = width >= 740 && height >= 245;
         double coverSize = spread ? Math.Clamp(Math.Min(width * 0.36, height - 150), 200, 400)
             : height < 265 ? 48 : 66;
-        NowPlayingBody.ColumnSpacing = spread ? Math.Clamp(width * 0.04, 24, 56) : 12;
+        NowPlayingBody.ColumnSpacing = spread ? Math.Clamp(width * 0.075, 44, 108) : 12;
 
         NowCoverFrame.Width = coverSize;
         NowCoverFrame.Height = coverSize;
@@ -182,9 +182,6 @@ public sealed partial class MainWindow
 
     private void UpdateNowLyricsOptions()
     {
-        bool show = _visibleLyricsTrack is not null && NowTabs.SelectedItem == NowLyricsTab;
-        LyricsTrackControls.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        BackToActiveLyricButton.Visibility = show && _lyrics is not null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void QueueLyricsFollow()
@@ -309,6 +306,7 @@ public sealed partial class MainWindow
             _ = UpdateSmtcMetadataAsync(NowTitle.Text, tags.Artist ?? tags.AlbumArtist, tags.Album, bytes);
             if (bytes is not null)
             {
+                _ = UpdateVisualizerPaletteAsync(bytes, track);
                 var cover = await DecodeCoverAsync(bytes, 720);
                 var ambient = await DecodeCoverAsync(bytes, 72);
                 if (IsCurrentLyricsTrack(track))
@@ -318,6 +316,10 @@ public sealed partial class MainWindow
                     GlobalAmbientArt.Source = ambient;
                     NowCoverPlaceholder.Visibility = Visibility.Collapsed;
                 }
+            }
+            else
+            {
+                _ = UpdateVisualizerPaletteAsync(null, track);
             }
         }
         catch (Exception error) when (AudioFileTags.IsReadError(error) || error is COMException)

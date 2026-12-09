@@ -516,7 +516,8 @@ public sealed partial class MainWindow
     private void ShowLyricsStatus(string message)
     {
         LyricsStatus.Text = message;
-        LyricsStatus.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool hasLyrics = _lyrics is not null || PlainLyricsPanel.Visibility == Visibility.Visible;
+        LyricsStatus.Visibility = !hasLyrics && message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool IsCurrentLyricsTrack(LyricsTrack track) => !_closing && ReferenceEquals(track, _visibleLyricsTrack);

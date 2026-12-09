@@ -50,6 +50,7 @@ public sealed class LocalPlayer : IDisposable
     public bool IsOutputSuspended { get; private set; }
     public bool PreferExclusive { get; private set; }
     public float? SharedVolume => _session is { Mode: PlaybackMode.Shared } session ? session.Player.Volume : null;
+    public float AudioLevel => _session is { Player.PlaybackState: PlaybackState.Playing } session ? session.AudioLevel : 0f;
 
     public static IReadOnlyList<(string? Id, string Name)> ListOutputDevices()
     {
@@ -470,14 +471,18 @@ public sealed class LocalPlayer : IDisposable
         public bool PreferExclusive { get; }
         public PlaybackMode Mode { get; }
         public ExclusiveFallback? Fallback { get; }
+        private readonly LevelMeterProvider _meter;
+        public float AudioLevel => _meter.Level;
 
         public PlaybackSession(WaveStream reader, ParametricEqualizer? equalizer, bool preferExclusive, string? preferredDeviceId = null)
         {
             PreferExclusive = preferExclusive;
-            IWaveProvider input = equalizer?.CreateOutput(reader) ?? reader;
-            Input = TrackFormat.FromWaveFormat(input.WaveFormat);
-            IsEqualized = !ReferenceEquals(input, reader);
+            IWaveProvider source = equalizer?.CreateOutput(reader) ?? reader;
+            Input = TrackFormat.FromWaveFormat(source.WaveFormat);
+            IsEqualized = !ReferenceEquals(source, reader);
             EqualizerPreampDb = IsEqualized ? equalizer?.PreampDb : null;
+            _meter = new LevelMeterProvider(source);
+            IWaveProvider input = _meter;
             WasapiPlayer? exclusive = null;
             if (preferExclusive)
             {
@@ -604,6 +609,86 @@ public sealed class LocalPlayer : IDisposable
             {
                 var standard = (format as WaveFormatExtensible)?.ToStandardWaveFormat() ?? format;
                 return standard.Encoding == WaveFormatEncoding.Pcm && standard.BitsPerSample == 8 ? (byte)128 : (byte)0;
+            }
+        }
+
+        private sealed class LevelMeterProvider(IWaveProvider source) : IWaveProvider
+        {
+            private float _level;
+            public WaveFormat WaveFormat => source.WaveFormat;
+            public float Level => Volatile.Read(ref _level);
+
+            public int Read(Span<byte> buffer)
+            {
+                int read = source.Read(buffer);
+                if (read > 0)
+                {
+                    Volatile.Write(ref _level, MeasureRms(buffer[..read], WaveFormat));
+                }
+                else
+                {
+                    Volatile.Write(ref _level, 0f);
+                }
+                return read;
+            }
+
+            private static float MeasureRms(ReadOnlySpan<byte> data, WaveFormat format)
+            {
+                var standard = (format as WaveFormatExtensible)?.ToStandardWaveFormat() ?? format;
+                int bits = standard.BitsPerSample;
+                int bytesPerSample = bits / 8;
+                if (bytesPerSample <= 0 || data.Length < bytesPerSample) return 0f;
+
+                int totalSamples = data.Length / bytesPerSample;
+                int step = Math.Max(1, totalSamples / 64);
+                double sumSq = 0;
+                int count = 0;
+
+                if (standard.Encoding == WaveFormatEncoding.IeeeFloat && bits == 32)
+                {
+                    for (int i = 0; i < totalSamples; i += step)
+                    {
+                        float sample = BitConverter.ToSingle(data.Slice(i * 4, 4));
+                        if (float.IsFinite(sample))
+                        {
+                            sumSq += sample * sample;
+                            count++;
+                        }
+                    }
+                }
+                else if (standard.Encoding == WaveFormatEncoding.Pcm && bits == 16)
+                {
+                    for (int i = 0; i < totalSamples; i += step)
+                    {
+                        float sample = BitConverter.ToInt16(data.Slice(i * 2, 2)) / 32768f;
+                        sumSq += sample * sample;
+                        count++;
+                    }
+                }
+                else if (standard.Encoding == WaveFormatEncoding.Pcm && bits == 24)
+                {
+                    for (int i = 0; i < totalSamples; i += step)
+                    {
+                        int o = i * 3;
+                        int raw = data[o] | (data[o + 1] << 8) | ((sbyte)data[o + 2] << 16);
+                        float sample = raw / 8388608f;
+                        sumSq += sample * sample;
+                        count++;
+                    }
+                }
+                else if (standard.Encoding == WaveFormatEncoding.Pcm && bits == 32)
+                {
+                    for (int i = 0; i < totalSamples; i += step)
+                    {
+                        float sample = BitConverter.ToInt32(data.Slice(i * 4, 4)) / 2147483648f;
+                        sumSq += sample * sample;
+                        count++;
+                    }
+                }
+
+                if (count == 0) return 0f;
+                float rms = (float)Math.Sqrt(sumSq / count);
+                return Math.Clamp(MathF.Pow(rms, 0.65f) * 1.35f, 0f, 1f);
             }
         }
 
