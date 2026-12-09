@@ -225,6 +225,42 @@ public sealed partial class MainWindow
         }
     }
 
+    private static bool IsPathInsideFolder(string candidate, string root)
+    {
+        string fullCandidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return string.Equals(fullCandidate, fullRoot, StringComparison.OrdinalIgnoreCase) ||
+            fullCandidate.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task ReloadLocalFolderAfterDownloadAsync(string targetFolder)
+    {
+        if (_closing) return;
+        bool covered = _localFolders.Any(root => IsPathInsideFolder(targetFolder, root));
+        if (!covered)
+        {
+            string[] updated = _localFolders.Append(Path.GetFullPath(targetFolder))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            _localFolders = updated;
+            await Task.Run(() => LocalMusicFolder.SaveFolders(LocalFolderChoiceFile, updated));
+        }
+
+        _folderWatchTimer?.Stop();
+        if (_localFolderScan is { } running)
+        {
+            running.Cancel();
+            for (int i = 0; i < 40 && _localFolderScan is not null; i++)
+            {
+                await Task.Delay(50);
+            }
+        }
+        if (!_closing)
+        {
+            await LoadLocalFolderAsync(choose: false);
+        }
+    }
+
     private void DisposeFolderWatchers()
     {
         _folderWatchTimer?.Stop();

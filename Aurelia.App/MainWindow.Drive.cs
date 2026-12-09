@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using Aurelia.App.Drive;
 using Aurelia.Audio;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.Storage.Pickers;
 
 namespace Aurelia.App;
 
@@ -66,19 +68,110 @@ public sealed partial class MainWindow
         }
     }
 
+    private sealed record DriveTargetFolder(string Path, string Label);
+
+    private async Task<string?> PickDriveDownloadFolderAsync()
+    {
+        var choices = new List<DriveTargetFolder>();
+        if (!string.IsNullOrWhiteSpace(_localFolderPath) && Directory.Exists(_localFolderPath))
+        {
+            try
+            {
+                foreach (string sub in Directory.EnumerateDirectories(_localFolderPath)
+                    .OrderBy(d => Path.GetFileName(d), StringComparer.CurrentCultureIgnoreCase))
+                {
+                    string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(sub));
+                    if (!string.IsNullOrWhiteSpace(name) && !name.StartsWith('.'))
+                    {
+                        choices.Add(new(sub, name));
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Debug.WriteLine(error);
+            }
+
+            string rootName = Path.GetFileName(Path.TrimEndingDirectorySeparator(_localFolderPath));
+            choices.Add(new(_localFolderPath, $"Thư mục gốc ({(string.IsNullOrWhiteSpace(rootName) ? _localFolderPath : rootName)})"));
+        }
+
+        if (choices.Count == 0)
+        {
+            return (await new FolderPicker(AppWindow.Id).PickSingleFolderAsync())?.Path;
+        }
+
+        string? activeSubfolder = (LibraryFilterBox?.SelectedItem as LocalSubfolderOption)?.SubfolderKey;
+        var defaultChoice = !string.IsNullOrEmpty(activeSubfolder)
+            ? choices.FirstOrDefault(c => string.Equals(c.Label, activeSubfolder, StringComparison.OrdinalIgnoreCase)) ?? choices[0]
+            : choices[0];
+
+        var combo = new ComboBox
+        {
+            ItemsSource = choices,
+            DisplayMemberPath = nameof(DriveTargetFolder.Label),
+            SelectedItem = defaultChoice,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var pathPreview = new TextBlock
+        {
+            Text = defaultChoice.Path,
+            FontSize = 12,
+            Foreground = GetThemeBrush("AureliaMutedBrush"),
+            TextWrapping = TextWrapping.Wrap
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedItem is DriveTargetFolder selected) pathPreview.Text = selected.Path;
+        };
+
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Chọn thư mục con (hoặc thư mục khác trên máy) để lưu bài hát tải về từ Google Drive:",
+            TextWrapping = TextWrapping.Wrap
+        });
+        panel.Children.Add(combo);
+        panel.Children.Add(pathPreview);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Shell.XamlRoot,
+            Title = "Chọn thư mục lưu nhạc",
+            Content = panel,
+            PrimaryButtonText = "Tải vào đây",
+            SecondaryButtonText = "Chọn thư mục khác…",
+            CloseButtonText = "Hủy",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary)
+        {
+            return (combo.SelectedItem as DriveTargetFolder)?.Path;
+        }
+        if (result == ContentDialogResult.Secondary)
+        {
+            return (await new FolderPicker(AppWindow.Id).PickSingleFolderAsync())?.Path;
+        }
+        return null;
+    }
+
     private async void DriveClicked(object sender, RoutedEventArgs args)
     {
-        string? folder = _localFolderPath ?? await LoadLocalFolderAsync(choose: true);
-        if (folder is null || _closing)
+        string? folder = await PickDriveDownloadFolderAsync();
+        if (string.IsNullOrWhiteSpace(folder) || _closing)
         {
-            ShowDriveStatus(InfoBarSeverity.Informational, "Hãy chọn thư mục trên máy để lưu nhạc tải từ Google Drive.");
             return;
         }
+
+        string folderLabel = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+        if (string.IsNullOrWhiteSpace(folderLabel)) folderLabel = folder;
 
         int downloaded = 0;
         int skippedExisting = 0;
         int failed = 0;
-        await RunDriveAsync("Chọn file FLAC hoặc thư mục Google Drive để tải thẳng về máy…", async (status, cancellationToken) =>
+        await RunDriveAsync($"Chọn file FLAC hoặc thư mục Google Drive để tải vào «{folderLabel}»…", async (status, cancellationToken) =>
         {
             var result = await _drive.ImportAsync(status, cancellationToken);
             if (result is null)
@@ -94,6 +187,7 @@ public sealed partial class MainWindow
                 return;
             }
 
+            Directory.CreateDirectory(folder);
             var playback = new DrivePlayback(_drive, _library, _cache);
             for (int i = 0; i < result.Tracks.Count; i++)
             {
@@ -123,15 +217,15 @@ public sealed partial class MainWindow
                 }
             }
 
-            string summary = $"Đã tải {downloaded} bài từ Google Drive vào thư mục trên máy.";
+            string summary = $"Đã tải {downloaded} bài từ Google Drive vào «{folderLabel}».";
             if (skippedExisting > 0) summary += $" Bỏ qua {skippedExisting} bài đã có sẵn.";
             if (failed > 0) summary += $" {failed} bài không tải được.";
             ShowDriveStatus(failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success, summary);
         }, allowPlaybackControls: true);
 
-        if (!_closing && downloaded > 0)
+        if (!_closing && (downloaded > 0 || skippedExisting > 0))
         {
-            await LoadLocalFolderAsync(choose: false);
+            await ReloadLocalFolderAfterDownloadAsync(folder);
         }
     }
 
