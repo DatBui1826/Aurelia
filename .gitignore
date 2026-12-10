@@ -5,3 +5,4 @@ TestResults/
 *.user
 client_secret*.json
 google-oauth-desktop.json
+oauth-client.json

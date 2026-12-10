@@ -11,6 +11,7 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
     Func<Uri, CancellationToken, Task>? openAuthorizationPage = null)
 {
     private const string DriveFileScope = "https://www.googleapis.com/auth/drive.file";
+    private const string EmbeddedCredentialsResource = "Aurelia.OAuthClient.json";
     private const string DriveUrl = "https://www.googleapis.com/drive/v3/";
     private const string FolderMimeType = "application/vnd.google-apps.folder";
     private const string TrackMetadataFields = "name,size,version,md5Checksum,trashed,mimeType";
@@ -345,21 +346,26 @@ internal sealed class DriveClient(string credentialsPath, DriveConnectionStore s
 
     private async Task<(string ClientId, string? Secret)> ReadClientAsync(CancellationToken cancellationToken)
     {
-        if (!File.Exists(credentialsPath))
+        Stream? stream = File.Exists(credentialsPath)
+            ? File.OpenRead(credentialsPath)
+            : typeof(DriveClient).Assembly.GetManifestResourceStream(EmbeddedCredentialsResource);
+        if (stream is null)
         {
-            throw new DriveException("Đặt file OAuth Desktop app vào %LOCALAPPDATA%\\Aurelia\\google-oauth-desktop.json rồi thử lại.");
+            throw new DriveException("Bản Aurelia này chưa được cấu hình kết nối Google Drive. Hãy tải bản phát hành chính thức hoặc đặt file OAuth vào %LOCALAPPDATA%\\Aurelia\\google-oauth-desktop.json.");
         }
 
-        await using var file = File.OpenRead(credentialsPath);
-        using var json = await JsonDocument.ParseAsync(file, cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (json.RootElement.ValueKind != JsonValueKind.Object ||
-            !json.RootElement.TryGetProperty("installed", out var installed) ||
-            ReadString(installed, "client_id") is not { Length: > 0 } id)
+        await using (stream)
         {
-            throw new DriveException("File OAuth không hợp lệ. Hãy dùng JSON của OAuth client loại Desktop app.");
-        }
+            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                !json.RootElement.TryGetProperty("installed", out var installed) ||
+                ReadString(installed, "client_id") is not { Length: > 0 } id)
+            {
+                throw new DriveException("Thông tin cấu hình Google Drive (OAuth) không hợp lệ. Hãy kiểm tra lại.");
+            }
 
-        return (id, ReadString(installed, "client_secret"));
+            return (id, ReadString(installed, "client_secret"));
+        }
     }
 
     private async Task<AccessToken> RequestTokenAsync(string clientId, string? secret, Dictionary<string, string> parameters,
