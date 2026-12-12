@@ -189,7 +189,18 @@ public sealed class LocalPlayer : IDisposable
 
         if (!playing)
         {
-            _session?.Player.Pause();
+            if (_session is { Mode: PlaybackMode.Exclusive })
+            {
+                // Many Windows WASAPI Exclusive drivers loop the last DMA ring-buffer frames
+                // on IAudioClient::Stop() (Pause), causing continuous buzzing. Release the
+                // exclusive session at the exact pause position and reopen seamlessly on Play.
+                TimeSpan pausePosition = ClampPosition(ReadPositionForRestart(), track.Duration);
+                ReleaseOutputAt(pausePosition);
+            }
+            else
+            {
+                _session?.Player.Pause();
+            }
             return;
         }
 
@@ -234,7 +245,7 @@ public sealed class LocalPlayer : IDisposable
             return;
         }
 
-        if (IsOutputSuspended)
+        if (IsOutputSuspended || (_session is null && PreferExclusive && ReferenceEquals(_equalizer, equalizer)))
         {
             _startPosition = ClampPosition(position ?? _startPosition, track.Duration);
             return;
