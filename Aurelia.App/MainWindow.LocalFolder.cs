@@ -136,6 +136,53 @@ public sealed partial class MainWindow
         return enriched;
     }
 
+    private const int MaxCoverCacheEntries = 200;
+    private readonly Dictionary<(string Path, int Width), Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> _coverCache = new();
+    private readonly LinkedList<(string Path, int Width)> _coverCacheOrder = new();
+
+    private bool TryGetCachedCover(string path, int width, out Microsoft.UI.Xaml.Media.Imaging.BitmapImage? bitmap)
+    {
+        var key = (path.ToUpperInvariant(), width);
+        if (_coverCache.TryGetValue(key, out bitmap))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    private void PutCachedCover(string path, int width, Microsoft.UI.Xaml.Media.Imaging.BitmapImage? bitmap)
+    {
+        var key = (path.ToUpperInvariant(), width);
+        if (_coverCache.ContainsKey(key))
+        {
+            _coverCache[key] = bitmap;
+            return;
+        }
+        if (_coverCacheOrder.Count >= MaxCoverCacheEntries && _coverCacheOrder.First is { } oldest)
+        {
+            _coverCache.Remove(oldest.Value);
+            _coverCacheOrder.RemoveFirst();
+        }
+        _coverCache[key] = bitmap;
+        _coverCacheOrder.AddLast(key);
+    }
+
+    private void InvalidateCoverCache(string path)
+    {
+        string upper = path.ToUpperInvariant();
+        var node = _coverCacheOrder.First;
+        while (node is not null)
+        {
+            var next = node.Next;
+            if (string.Equals(node.Value.Path, upper, StringComparison.Ordinal))
+            {
+                _coverCache.Remove(node.Value);
+                _coverCacheOrder.Remove(node);
+            }
+            node = next;
+        }
+    }
+
     private async void LocalCoverChanged(FrameworkElement sender, DataContextChangedEventArgs? args)
     {
         if (sender is not Image image) return;
@@ -149,6 +196,12 @@ public sealed partial class MainWindow
             _ => null
         };
         if (string.IsNullOrWhiteSpace(audioPath)) return;
+        int decodeWidth = expectedContext is LocalLibraryCard ? 320 : 128;
+        if (TryGetCachedCover(audioPath, decodeWidth, out var cached))
+        {
+            image.Source = cached;
+            return;
+        }
         try
         {
             var bytes = await Task.Run(() =>
@@ -156,9 +209,16 @@ public sealed partial class MainWindow
                 using var file = TagLib.File.Create(audioPath, TagLib.ReadStyle.None);
                 return ReadCoverBytes(file.Tag);
             });
-            if (bytes is null || _closing || !ReferenceEquals(image.DataContext, expectedContext)) return;
-            var bitmap = await DecodeCoverAsync(bytes, expectedContext is LocalLibraryCard ? 320 : 128);
-            if (!_closing && ReferenceEquals(image.DataContext, expectedContext))
+            if (_closing) return;
+            if (bytes is null)
+            {
+                PutCachedCover(audioPath, decodeWidth, null);
+                return;
+            }
+            var bitmap = await DecodeCoverAsync(bytes, decodeWidth);
+            if (_closing) return;
+            PutCachedCover(audioPath, decodeWidth, bitmap);
+            if (ReferenceEquals(image.DataContext, expectedContext))
             {
                 image.Source = bitmap;
             }

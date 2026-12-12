@@ -66,6 +66,11 @@ public sealed partial class MainWindow : Window
         SetTitleBar(ShellHeader);
         AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Aurelia.ico");
+        if (File.Exists(iconPath))
+        {
+            AppWindow.SetIcon(iconPath);
+        }
     }
 
     private void ConfigureGlassBackdrop()

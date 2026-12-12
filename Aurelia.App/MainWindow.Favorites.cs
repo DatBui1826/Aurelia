@@ -180,11 +180,27 @@ public sealed partial class MainWindow
             }
             else if ((item.LocalTrack?.Path ?? item.DirectLocalPath) is { } path && File.Exists(path))
             {
+                if (TryGetCachedCover(path, 128, out var cached))
+                {
+                    image.Source = cached;
+                    return;
+                }
                 bytes = await Task.Run(() =>
                 {
                     using var file = TagLib.File.Create(path, TagLib.ReadStyle.None);
                     return ReadCoverBytes(file.Tag);
                 });
+                if (_closing) return;
+                if (bytes is null)
+                {
+                    PutCachedCover(path, 128, null);
+                    return;
+                }
+                var localBitmap = await DecodeCoverAsync(bytes, 128);
+                if (_closing) return;
+                PutCachedCover(path, 128, localBitmap);
+                if (ReferenceEquals(image.DataContext, item)) image.Source = localBitmap;
+                return;
             }
             if (bytes is null || _closing || !ReferenceEquals(image.DataContext, item)) return;
             var bitmap = await DecodeCoverAsync(bytes, 128);

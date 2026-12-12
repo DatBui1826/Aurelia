@@ -55,6 +55,12 @@ public sealed partial class MainWindow
     [DllImport("user32.dll")]
     private static extern IntPtr LoadIconW(IntPtr hInstance, IntPtr lpIconName);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
     [DllImport("user32.dll")]
     private static extern IntPtr CreatePopupMenu();
 
@@ -74,6 +80,7 @@ public sealed partial class MainWindow
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     private IntPtr _trayHwnd;
+    private IntPtr _trayIconHandle;
     private IntPtr _prevWndProc;
     private WndProcDelegate? _trayWndProc;
     private bool _trayIconAdded;
@@ -119,6 +126,19 @@ public sealed partial class MainWindow
     private void EnsureTrayIcon()
     {
         if (_trayIconAdded || _trayHwnd == IntPtr.Zero) return;
+        IntPtr icon = IntPtr.Zero;
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Aurelia.ico");
+        if (File.Exists(iconPath))
+        {
+            const uint ImageIcon = 1;
+            const uint LrLoadFromFile = 0x0010;
+            icon = LoadImageW(IntPtr.Zero, iconPath, ImageIcon, 32, 32, LrLoadFromFile);
+            _trayIconHandle = icon;
+        }
+        if (icon == IntPtr.Zero)
+        {
+            icon = LoadIconW(IntPtr.Zero, (IntPtr)32512); // IDI_APPLICATION
+        }
         var data = new NotifyIconData
         {
             cbSize = (uint)Marshal.SizeOf<NotifyIconData>(),
@@ -126,7 +146,7 @@ public sealed partial class MainWindow
             uID = 1,
             uFlags = NifMessage | NifIcon | NifTip,
             uCallbackMessage = WmTrayCallback,
-            hIcon = LoadIconW(IntPtr.Zero, (IntPtr)32512), // IDI_APPLICATION
+            hIcon = icon,
             szTip = "Aurelia — Lossless Music Player"
         };
         _trayIconAdded = Shell_NotifyIconW(NimAdd, ref data);
@@ -148,6 +168,11 @@ public sealed partial class MainWindow
     private void DisposeTray()
     {
         RemoveTrayIcon();
+        if (_trayIconHandle != IntPtr.Zero)
+        {
+            DestroyIcon(_trayIconHandle);
+            _trayIconHandle = IntPtr.Zero;
+        }
         if (_prevWndProc != IntPtr.Zero && _trayHwnd != IntPtr.Zero)
         {
             SetWindowLongPtr(_trayHwnd, GwlpWndProc, _prevWndProc);

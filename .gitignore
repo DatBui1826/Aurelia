@@ -2,6 +2,7 @@
 bin/
 obj/
 TestResults/
+dist/
 *.user
 client_secret*.json
 google-oauth-desktop.json
