@@ -37,6 +37,8 @@ public sealed class LocalPlayer : IDisposable
     private PlaybackSession? _session;
     private TimeSpan _startPosition;
     private ParametricEqualizer? _equalizer;
+    private readonly object _preloadLock = new();
+    private PreloadedTrack? _preloaded;
 
     public static readonly string[] SupportedExtensions = [".flac", ".wav", ".m4a", ".aiff", ".aif", ".mp3"];
     public static bool IsSupportedExtension(string extension) =>
@@ -44,6 +46,7 @@ public sealed class LocalPlayer : IDisposable
 
     public TrackDetails? Track { get; private set; }
     public bool EqualizerEnabled => _equalizer is not null;
+    public float ReplayGainLinear { get; private set; } = 1.0f;
     public bool HasPlaybackSession => _session is not null;
     public string? OutputDeviceId => _session?.Player.DeviceId;
     public string? PreferredDeviceId { get; private set; }
@@ -109,7 +112,9 @@ public sealed class LocalPlayer : IDisposable
         }
     }
 
-    public void Open(string path)
+    private sealed record PreloadedTrack(string Path, WaveStream Reader, TrackFormat Source, TrackFormat Decoded, TimeSpan Duration);
+
+    private static (WaveStream Reader, TrackFormat Source) OpenWaveStream(string path)
     {
         string ext = Path.GetExtension(path);
         bool isFlac = ext.Equals(".flac", StringComparison.OrdinalIgnoreCase);
@@ -132,6 +137,131 @@ public sealed class LocalPlayer : IDisposable
             : isAiff ? new AiffFileReader(path)
             : new MediaFoundationReader(path);
         string sourceLabel = isWav ? "WAV" : isAiff ? "AIFF" : ext.TrimStart('.').ToUpperInvariant();
+        return (reader, source ?? TrackFormat.FromWaveFormat(reader.WaveFormat, sourceLabel));
+    }
+
+    private void ClearPreloaded()
+    {
+        PreloadedTrack? stale;
+        lock (_preloadLock)
+        {
+            stale = _preloaded;
+            _preloaded = null;
+        }
+        stale?.Reader.Dispose();
+        _session?.ClearStagedGapless();
+    }
+
+    public void PreloadNext(string? nextPath)
+    {
+        if (string.IsNullOrWhiteSpace(nextPath) || !File.Exists(nextPath))
+        {
+            ClearPreloaded();
+            return;
+        }
+
+        string ext = Path.GetExtension(nextPath);
+        if (!IsSupportedExtension(ext))
+        {
+            ClearPreloaded();
+            return;
+        }
+
+        lock (_preloadLock)
+        {
+            if (_preloaded is { } existing && string.Equals(existing.Path, nextPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            if (_session?.StagedNextPath is { } stagedPath && string.Equals(stagedPath, nextPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        ClearPreloaded();
+
+        try
+        {
+            var (reader, source) = OpenWaveStream(nextPath);
+            var preloaded = new PreloadedTrack(nextPath, reader, source,
+                TrackFormat.FromWaveFormat(reader.WaveFormat), reader.TotalTime);
+
+            bool staged = _session is { } session && ReplayGainLinear == 1.0f && session.TryStageGapless(preloaded);
+            if (!staged)
+            {
+                lock (_preloadLock)
+                {
+                    if (_preloaded is null)
+                    {
+                        _preloaded = preloaded;
+                        preloaded = null;
+                    }
+                }
+                preloaded?.Reader.Dispose();
+            }
+        }
+        catch (Exception error)
+        {
+            Debug.WriteLine($"PreloadNext skipped: {error.Message}");
+        }
+    }
+
+    public string? ConsumeGaplessTransition()
+    {
+        if (_session is not { } session || !session.IsGaplessTransitionReady())
+        {
+            return null;
+        }
+
+        if (session.ConsumeTransitioned(out double transitionSeconds, out var oldReader) is not { } next)
+        {
+            return null;
+        }
+
+        oldReader?.Dispose();
+        _reader = next.Reader;
+        _startPosition = -TimeSpan.FromSeconds(transitionSeconds);
+        session.LastPosition = TimeSpan.Zero;
+        Track = new TrackDetails(Path.GetFileName(next.Path), next.Duration,
+            next.Source, next.Decoded,
+            TrackFormat.FromWaveFormat(session.Player.OutputWaveFormat),
+            TrackFormat.FromWaveFormat(session.Player.DeviceMixFormat))
+        {
+            WasapiInput = next.Source,
+            IsEqualized = session.IsEqualized,
+            EqualizerPreampDb = session.EqualizerPreampDb,
+            OutputDeviceName = session.Player.DeviceFriendlyName,
+            OutputMode = session.Mode,
+            Fallback = session.Fallback
+        };
+        return next.Path;
+    }
+
+    public void Open(string path)
+    {
+        WaveStream? reader = null;
+        TrackFormat source;
+        PreloadedTrack? consumed = null;
+        lock (_preloadLock)
+        {
+            if (_preloaded is { } pre && string.Equals(pre.Path, path, StringComparison.OrdinalIgnoreCase))
+            {
+                consumed = pre;
+                _preloaded = null;
+            }
+        }
+
+        if (consumed is not null)
+        {
+            reader = consumed.Reader;
+            source = consumed.Source;
+        }
+        else
+        {
+            (reader, source) = OpenWaveStream(path);
+        }
+
         PlaybackSession? session = null;
         OutputCheckpoint? previous = null;
         try
@@ -144,9 +274,9 @@ public sealed class LocalPlayer : IDisposable
                 ReleaseOutputAt(previous.Value.Position);
             }
 
-            session = new PlaybackSession(reader, _equalizer, PreferExclusive, PreferredDeviceId);
+            session = new PlaybackSession(reader, _equalizer, ReplayGainLinear, PreferExclusive, PreferredDeviceId);
             var track = new TrackDetails(Path.GetFileName(path), duration,
-                source ?? TrackFormat.FromWaveFormat(reader.WaveFormat, sourceLabel), decoded,
+                source, decoded,
                 TrackFormat.FromWaveFormat(session.Player.OutputWaveFormat),
                 TrackFormat.FromWaveFormat(session.Player.DeviceMixFormat))
             {
@@ -216,7 +346,27 @@ public sealed class LocalPlayer : IDisposable
         _session?.Player.Play();
     }
 
-    public void Seek(TimeSpan position) => UpdateOutput(_equalizer, position);
+    public void Seek(TimeSpan position)
+    {
+        ClearPreloaded();
+        UpdateOutput(_equalizer, position);
+    }
+
+    public void SetReplayGainLinear(float linearGain)
+    {
+        float clamped = float.IsFinite(linearGain) ? Math.Clamp(linearGain, 0.05f, 4.0f) : 1.0f;
+        if (MathF.Abs(ReplayGainLinear - clamped) < 0.0005f)
+        {
+            return;
+        }
+
+        ReplayGainLinear = clamped;
+        ClearPreloaded();
+        if (Track is not null && _reader is not null && !IsOutputSuspended)
+        {
+            UpdateOutput(_equalizer, null);
+        }
+    }
 
     public void SetEqualizer(ParametricEqualizer? equalizer, TimeSpan? position = null)
     {
@@ -273,7 +423,7 @@ public sealed class LocalPlayer : IDisposable
             TimeSpan target = ClampPosition(position ?? current.Position, track.Duration);
             reader.CurrentTime = target;
             _startPosition = target == track.Duration ? target : reader.CurrentTime;
-            replacement = new PlaybackSession(reader, equalizer, preferExclusive, PreferredDeviceId);
+            replacement = new PlaybackSession(reader, equalizer, ReplayGainLinear, preferExclusive, PreferredDeviceId);
 
             // Windows can change the default while a seek or EQ command is already in progress.
             bool changed = current.DeviceId is not null &&
@@ -399,6 +549,7 @@ public sealed class LocalPlayer : IDisposable
 
     private void ReleaseOutputAt(TimeSpan position)
     {
+        ClearPreloaded();
         var previous = _session;
         _session = null;
         _startPosition = position;
@@ -455,6 +606,7 @@ public sealed class LocalPlayer : IDisposable
 
     public void Dispose()
     {
+        ClearPreloaded();
         try
         {
             _session?.Dispose();
@@ -483,14 +635,23 @@ public sealed class LocalPlayer : IDisposable
         public PlaybackMode Mode { get; }
         public ExclusiveFallback? Fallback { get; }
         private readonly LevelMeterProvider _meter;
+        private readonly GaplessWaveProvider _gapless;
+        private readonly WaveStream _initialReader;
+        private PreloadedTrack? _stagedNext;
+        private bool _consumedTransition;
         public float AudioLevel => _meter.Level;
+        public string? StagedNextPath => _stagedNext?.Path;
 
-        public PlaybackSession(WaveStream reader, ParametricEqualizer? equalizer, bool preferExclusive, string? preferredDeviceId = null)
+        public PlaybackSession(WaveStream reader, ParametricEqualizer? equalizer, float replayGainLinear,
+            bool preferExclusive, string? preferredDeviceId = null)
         {
             PreferExclusive = preferExclusive;
-            IWaveProvider source = equalizer?.CreateOutput(reader) ?? reader;
+            _initialReader = reader;
+            _gapless = new GaplessWaveProvider(reader);
+            IWaveProvider gained = ReplayGain.Wrap(_gapless, replayGainLinear);
+            IWaveProvider source = equalizer?.CreateOutput(gained) ?? gained;
             Input = TrackFormat.FromWaveFormat(source.WaveFormat);
-            IsEqualized = !ReferenceEquals(source, reader);
+            IsEqualized = !ReferenceEquals(source, _gapless);
             EqualizerPreampDb = IsEqualized ? equalizer?.PreampDb : null;
             _meter = new LevelMeterProvider(source);
             IWaveProvider input = _meter;
@@ -504,6 +665,56 @@ public sealed class LocalPlayer : IDisposable
             Mode = exclusive is null ? PlaybackMode.Shared : PlaybackMode.Exclusive;
             Player = exclusive ?? OpenShared(input, preferredDeviceId);
             Player.PlaybackStopped += OnStopped;
+        }
+
+        public bool TryStageGapless(PreloadedTrack next)
+        {
+            if (_consumedTransition || _stagedNext is not null) return false;
+            if (_gapless.TryStageNext(next.Reader))
+            {
+                _stagedNext = next;
+                return true;
+            }
+            return false;
+        }
+
+        public void ClearStagedGapless()
+        {
+            _gapless.TakeUnusedNext();
+            var unused = Interlocked.Exchange(ref _stagedNext, null);
+            unused?.Reader.Dispose();
+        }
+
+        public bool IsGaplessTransitionReady()
+        {
+            if (_consumedTransition || !_gapless.Transitioned || _stagedNext is null)
+            {
+                return false;
+            }
+            if (Ended) return true;
+            double transitionSeconds = (double)_gapless.TransitionByteOffset / _gapless.WaveFormat.AverageBytesPerSecond;
+            try
+            {
+                double renderedSeconds = (double)Player.GetPosition() / Player.OutputWaveFormat.AverageBytesPerSecond;
+                return renderedSeconds >= Math.Max(0, transitionSeconds - 0.05);
+            }
+            catch (COMException)
+            {
+                return false;
+            }
+        }
+
+        public PreloadedTrack? ConsumeTransitioned(out double transitionSeconds, out WaveStream? oldReader)
+        {
+            transitionSeconds = 0;
+            oldReader = null;
+            if (_consumedTransition || !_gapless.Transitioned) return null;
+            var next = Interlocked.Exchange(ref _stagedNext, null);
+            if (next is null) return null;
+            _consumedTransition = true;
+            transitionSeconds = (double)_gapless.TransitionByteOffset / _gapless.WaveFormat.AverageBytesPerSecond;
+            oldReader = _initialReader;
+            return next;
         }
 
         private static MMDevice? TryResolveDevice(string? deviceId)

@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.Storage.Pickers;
 
 namespace Aurelia.App;
 
@@ -65,6 +66,7 @@ public sealed partial class MainWindow
     {
         bool ready = !_closing && !_playlistBusy;
         if (NewPlaylistButton is not null) NewPlaylistButton.IsEnabled = ready;
+        if (ImportPlaylistButton is not null) ImportPlaylistButton.IsEnabled = ready;
         if (PlayerAddToPlaylistButton is not null)
         {
             PlayerAddToPlaylistButton.IsEnabled = ready && _openedLyricsTrack is { } t && File.Exists(t.AudioPath);
@@ -74,6 +76,7 @@ public sealed partial class MainWindow
         var genre = BrowsingGenres ? OpenGenrePlaylist : null;
         int trackCount = personal?.TrackPaths.Count ?? genre?.Tracks.Count ?? 0;
         if (PlayPlaylistButton is not null) PlayPlaylistButton.IsEnabled = ready && !_busy && trackCount > 0;
+        if (ExportPlaylistButton is not null) ExportPlaylistButton.IsEnabled = ready && trackCount > 0;
         if (RenamePlaylistButton is not null) RenamePlaylistButton.IsEnabled = ready && personal is not null;
         if (DeletePlaylistButton is not null) DeletePlaylistButton.IsEnabled = ready && personal is not null;
         if (AddPlaylistTrackButton is not null) AddPlaylistTrackButton.IsEnabled = ready && personal is not null && _localFolderTracks.Length > 0;
@@ -166,6 +169,75 @@ public sealed partial class MainWindow
             _openPlaylistId = created.Id;
             ReportPlaylist($"Đã tạo playlist \"{created.Name}\".", InfoBarSeverity.Success);
         }, "Tên playlist này đã tồn tại.");
+    }
+
+    private async void ImportPlaylistClicked(object sender, RoutedEventArgs args)
+    {
+        if (_playlistBusy) return;
+        try
+        {
+            var picker = new FileOpenPicker(AppWindow.Id);
+            picker.FileTypeFilter.Add(".m3u8");
+            picker.FileTypeFilter.Add(".m3u");
+            if (await picker.PickSingleFileAsync() is not { } file || _closing) return;
+
+            string text = await File.ReadAllTextAsync(file.Path, System.Text.Encoding.UTF8);
+            string? baseDir = Path.GetDirectoryName(file.Path);
+            string[] parsed = LocalPlaylistStore.ParseM3u8(text, baseDir);
+            string[] existing = parsed.Where(File.Exists).ToArray();
+            if (existing.Length == 0)
+            {
+                ReportPlaylist("Không tìm thấy bài hát hợp lệ nào trong file playlist đã chọn.", InfoBarSeverity.Warning);
+                return;
+            }
+
+            string rawName = Path.GetFileNameWithoutExtension(file.Path);
+            string safeName = string.IsNullOrWhiteSpace(rawName) ? "Playlist nhập" : LocalPlaylistStore.FitName(rawName);
+            await SaveLocalPlaylistAsync(() => _localPlaylistStore.Create(safeName, existing, copy: true), created =>
+            {
+                _openPlaylistId = created.Id;
+                PlaylistTabs.SelectedItem = PersonalPlaylistTab;
+                ReportPlaylist($"Đã nhập \"{created.Name}\" ({created.TrackPaths.Count} bài).", InfoBarSeverity.Success);
+            }, "Không thể nhập playlist.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            ReportPlaylist($"Không đọc được file playlist: {error.Message}", InfoBarSeverity.Error);
+        }
+    }
+
+    private async void ExportPlaylistClicked(object sender, RoutedEventArgs args)
+    {
+        if (_playlistBusy) return;
+        var personal = BrowsingGenres ? null : OpenPersonalPlaylist;
+        var genre = BrowsingGenres ? OpenGenrePlaylist : null;
+        string? name = personal?.Name ?? genre?.Name;
+        IReadOnlyList<string>? paths = personal?.TrackPaths ?? genre?.Tracks.Select(t => t.Path).ToArray();
+        if (name is null || paths is null || paths.Count == 0) return;
+
+        try
+        {
+            char[] invalid = Path.GetInvalidFileNameChars();
+            string fileBase = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
+            if (fileBase.Length == 0) fileBase = "Aurelia-Playlist";
+
+            var picker = new FileSavePicker(AppWindow.Id)
+            {
+                SuggestedFileName = fileBase,
+                DefaultFileExtension = ".m3u8"
+            };
+            picker.FileTypeChoices.Add("Playlist M3U8", [".m3u8"]);
+            if (await picker.PickSaveFileAsync() is not { } file || _closing) return;
+
+            var byPath = _localFolderTracks.ToDictionary(t => t.Path, t => t.DisplayTitle, StringComparer.OrdinalIgnoreCase);
+            string m3u8 = LocalPlaylistStore.FormatM3u8(name, paths, p => byPath.GetValueOrDefault(p));
+            await File.WriteAllTextAsync(file.Path, m3u8, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            ReportPlaylist($"Đã xuất playlist \"{name}\" ra file .m3u8.", InfoBarSeverity.Success);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            ReportPlaylist($"Không xuất được file playlist: {error.Message}", InfoBarSeverity.Error);
+        }
     }
 
     private async void RenamePlaylistClicked(object sender, RoutedEventArgs args)

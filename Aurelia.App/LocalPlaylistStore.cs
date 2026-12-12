@@ -26,6 +26,52 @@ internal sealed class LocalPlaylistStore(string filePath)
         }
     }
 
+    public static string FormatM3u8(string name, IReadOnlyList<string> trackPaths, Func<string, string?>? displayTitle = null)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("#EXTM3U");
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            sb.Append("#PLAYLIST:").AppendLine(name.Replace('\r', ' ').Replace('\n', ' ').Trim());
+        }
+        foreach (string path in DistinctPaths(trackPaths))
+        {
+            string title = displayTitle?.Invoke(path) ?? Path.GetFileNameWithoutExtension(path);
+            sb.Append("#EXTINF:-1,").AppendLine(title.Replace('\r', ' ').Replace('\n', ' ').Trim());
+            sb.AppendLine(path);
+        }
+        return sb.ToString();
+    }
+
+    public static string[] ParseM3u8(string content, string? baseDirectory = null)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return [];
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        foreach (string raw in content.Split(["\r\n", "\n", "\r"], StringSplitOptions.None))
+        {
+            string line = raw.Trim().TrimStart('\uFEFF');
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            string resolved = line;
+            if (!Path.IsPathFullyQualified(resolved) && !string.IsNullOrWhiteSpace(baseDirectory))
+            {
+                try
+                {
+                    resolved = Path.GetFullPath(Path.Combine(baseDirectory, resolved));
+                }
+                catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    continue;
+                }
+            }
+            if (seen.Add(resolved))
+            {
+                result.Add(resolved);
+            }
+        }
+        return result.ToArray();
+    }
+
     public LocalPlaylist? Create(string name, IEnumerable<string> trackPaths, bool copy = false)
     {
         string normalized = NormalizeName(name);

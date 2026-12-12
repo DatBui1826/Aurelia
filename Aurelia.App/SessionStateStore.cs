@@ -9,7 +9,8 @@ internal sealed record SessionState(
     bool ShowRemainingTime = false,
     string? LastLocalPath = null,
     double PositionSeconds = 0,
-    string? PreferredDeviceId = null);
+    string? PreferredDeviceId = null,
+    int ReplayGainMode = 0);
 
 internal static class SessionStateStore
 {

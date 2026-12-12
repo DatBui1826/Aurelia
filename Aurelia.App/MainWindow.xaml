@@ -447,7 +447,10 @@
                             Foreground="{ThemeResource AureliaMutedBrush}" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
                     <Grid x:Name="PlaylistOverview" Grid.Row="3" RowDefinitions="Auto,*" RowSpacing="6">
-                        <Button x:Name="NewPlaylistButton" Content="Tạo playlist" Click="NewPlaylistClicked" IsEnabled="False" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="NewPlaylistButton" Content="Tạo playlist" Click="NewPlaylistClicked" IsEnabled="False" />
+                            <Button x:Name="ImportPlaylistButton" Content="Nhập .m3u8" Click="ImportPlaylistClicked" IsEnabled="False" />
+                        </StackPanel>
                         <TextBlock x:Name="PlaylistEmpty" Grid.Row="1" Text="Đang đọc playlist…" TextWrapping="Wrap"
                             Foreground="{ThemeResource AureliaMutedBrush}" AutomationProperties.LiveSetting="Polite" />
                         <GridView x:Name="PlaylistCards" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True"
@@ -498,6 +501,7 @@
                                 <Button x:Name="RenamePlaylistButton" Content="Đổi tên" Click="RenamePlaylistClicked" />
                                 <Button x:Name="DeletePlaylistButton" Content="Xóa playlist" Click="DeletePlaylistClicked" />
                                 <Button x:Name="CopyGenrePlaylistButton" Content="Lưu thành playlist của tôi" Click="CopyGenrePlaylistClicked" />
+                                <Button x:Name="ExportPlaylistButton" Content="Xuất .m3u8" Click="ExportPlaylistClicked" />
                             </StackPanel>
                         </StackPanel>
                         <TextBlock x:Name="PlaylistSongsEmpty" Grid.Row="1" Text="Playlist đang trống." TextWrapping="Wrap"
@@ -700,6 +704,16 @@
                                     <TextBlock x:Name="ExclusiveStatus" Text="Chế độ mới sẽ áp dụng khi bấm Phát hoặc mở bài khác."
                                         FontSize="12" Foreground="{ThemeResource AureliaMutedBrush}"
                                         TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                    <TextBlock Text="Cân bằng âm lượng (ReplayGain)" FontWeight="SemiBold" Margin="0,6,0,0" />
+                                    <ComboBox x:Name="ReplayGainSelector" HorizontalAlignment="Stretch" SelectedIndex="0"
+                                        SelectionChanged="ReplayGainSelectionChanged"
+                                        AutomationProperties.Name="Chế độ cân bằng âm lượng ReplayGain">
+                                        <ComboBoxItem Content="Tắt (Giữ nguyên Bit-perfect)" />
+                                        <ComboBoxItem Content="Theo bài hát (Track Gain)" />
+                                        <ComboBoxItem Content="Theo album (Album Gain)" />
+                                    </ComboBox>
+                                    <TextBlock x:Name="ReplayGainStatus" FontSize="12" Foreground="{ThemeResource AureliaMutedBrush}"
+                                        TextWrapping="Wrap" Text="Đang tắt · không can thiệp mức âm lượng gốc." />
                                 </StackPanel>
                             </Border>
 

@@ -49,4 +49,22 @@ public sealed class LocalPlaylistStoreTests
         Assert.Equal(2, genres[0].Tracks.Count);
         Assert.Equal(3, genres.Count);
     }
+
+    [Fact]
+    public void FormatsAndParsesUtf8M3u8WithRelativePathsAndDeduplication()
+    {
+        string[] paths = [@"D:\Music\Nhạc Việt\Bài Một.flac", @"D:\Music\US-UK\Track Two.flac"];
+        string m3u8 = LocalPlaylistStore.FormatM3u8("Đêm Khuya", paths, p => Path.GetFileNameWithoutExtension(p));
+
+        Assert.Contains("#EXTM3U", m3u8);
+        Assert.Contains("#PLAYLIST:Đêm Khuya", m3u8);
+        Assert.Contains("#EXTINF:-1,Bài Một", m3u8);
+
+        string mixed = $"\uFEFF#EXTM3U\n#EXTINF:200,Test\nSub\\Song.flac\n\n{paths[0]}\n{paths[0]}\n";
+        string[] parsed = LocalPlaylistStore.ParseM3u8(mixed, @"D:\Playlists");
+
+        Assert.Equal(2, parsed.Length);
+        Assert.Equal(@"D:\Playlists\Sub\Song.flac", parsed[0]);
+        Assert.Equal(paths[0], parsed[1]);
+    }
 }

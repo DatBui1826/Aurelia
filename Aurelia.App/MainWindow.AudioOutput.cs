@@ -15,6 +15,10 @@ public sealed partial class MainWindow
     private Task _outputSuspension = Task.CompletedTask;
     private bool _syncingOutputMode;
     private bool _syncingAudioDevices;
+    private bool _syncingReplayGain;
+    private ReplayGainMode _replayGainMode = ReplayGainMode.Off;
+    private double? _activeReplayGainDb;
+    private string? _preloadedNextPath;
     private (TrackDetails? Track, bool HasSession, bool Suspended)? _displayedSignal;
 
     private sealed record AudioDeviceOption(string? Id, string Name);
@@ -39,6 +43,75 @@ public sealed partial class MainWindow
     }
 
     private void RefreshAudioDevicesClicked(object sender, RoutedEventArgs args) => RefreshAudioDeviceList();
+
+    private void SyncReplayGainSelector()
+    {
+        if (ReplayGainSelector is null) return;
+        _syncingReplayGain = true;
+        try
+        {
+            ReplayGainSelector.SelectedIndex = Math.Clamp((int)_replayGainMode, 0, 2);
+            UpdateReplayGainStatus();
+        }
+        finally
+        {
+            _syncingReplayGain = false;
+        }
+    }
+
+    private float ComputeReplayGainForPath(string? path)
+    {
+        if (_replayGainMode == ReplayGainMode.Off || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            _activeReplayGainDb = null;
+            return 1.0f;
+        }
+        try
+        {
+            using var file = TagLib.File.Create(path, TagLib.ReadStyle.None);
+            var tags = AudioFileTags.FromTag(file.Tag);
+            var (gainDb, peak) = tags.SelectReplayGain(_replayGainMode);
+            _activeReplayGainDb = gainDb;
+            return ReplayGain.ComputeLinearGain(gainDb, peak);
+        }
+        catch (Exception error) when (AudioFileTags.IsReadError(error) || error is COMException)
+        {
+            _activeReplayGainDb = null;
+            return 1.0f;
+        }
+    }
+
+    private void UpdateReplayGainStatus()
+    {
+        if (ReplayGainStatus is null) return;
+        if (_replayGainMode == ReplayGainMode.Off)
+        {
+            ReplayGainStatus.Text = "Đang tắt · giữ nguyên 100% biên độ gốc (Bit-perfect).";
+        }
+        else if (_activeReplayGainDb is { } db)
+        {
+            string label = _replayGainMode == ReplayGainMode.Album ? "Album Gain" : "Track Gain";
+            ReplayGainStatus.Text = $"Đang bù {db:+0.00;-0.00;0.00} dB ({label}).";
+        }
+        else
+        {
+            ReplayGainStatus.Text = _openedLyricsTrack is null
+                ? "Bật sẵn · tự áp dụng khi phát bài có tag ReplayGain."
+                : "Bài đang phát không có tag ReplayGain (giữ 0 dB).";
+        }
+    }
+
+    private async void ReplayGainSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_syncingReplayGain || _closing || ReplayGainSelector is null) return;
+        _replayGainMode = (ReplayGainMode)Math.Clamp(ReplayGainSelector.SelectedIndex, 0, 2);
+        string? localPath = _playingDriveName is null && _playingExploreSample is null
+            ? _openedLyricsTrack?.AudioPath : null;
+        float linear = await Task.Run(() => ComputeReplayGainForPath(localPath));
+        UpdateReplayGainStatus();
+        SaveSessionState();
+        await RunCommandAsync(() => Task.Run(() => _player.SetReplayGainLinear(linear)));
+    }
 
     private async void AudioDeviceSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
@@ -86,6 +159,18 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (_player.ConsumeGaplessTransition() is { } gaplessPath)
+        {
+            _localQueue?.Move(previous: false);
+            _preloadedNextPath = null;
+            _openedLyricsTrack = LyricsTrack.ForLocalFile(gaplessPath);
+            RememberLocalTrack(gaplessPath);
+            UpdateTrack();
+            RefreshPlayerQueue();
+            UpdatePosition();
+            return;
+        }
+
         if (UpdatePosition() is not { } snapshot)
         {
             return;
@@ -94,6 +179,19 @@ public sealed partial class MainWindow
         var interval = TimeSpan.FromMilliseconds(snapshot.IsPlaying && _lyrics is not null &&
             LyricsPaneVisible ? 40 : 150);
         if (_displayTimer.Interval != interval) _displayTimer.Interval = interval;
+
+        if (snapshot.IsPlaying && _localQueue is not null && !_repeatTrack && !_sleepAtTrackEnd &&
+            _player.Track is { } currentTrack &&
+            (currentTrack.Duration - snapshot.Position) <= TimeSpan.FromSeconds(5))
+        {
+            if (_localQueue.Peek(previous: false) is { } nextTrack &&
+                !string.Equals(_preloadedNextPath, nextTrack.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                _preloadedNextPath = nextTrack.Path;
+                string nextPath = nextTrack.Path;
+                _ = Task.Run(() => _player.PreloadNext(nextPath));
+            }
+        }
 
         if (snapshot.ReachedEnd)
         {

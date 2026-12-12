@@ -12,6 +12,8 @@ public sealed partial class MainWindow
 
     private void RefreshPlayerQueue()
     {
+        _preloadedNextPath = null;
+        _player.PreloadNext(null);
         _nowShownQueue = null;
         UpdateNowQueue();
         UpdatePlayerTransport();
@@ -43,6 +45,11 @@ public sealed partial class MainWindow
     private void RepeatTrackClicked(object sender, RoutedEventArgs args)
     {
         _repeatTrack = ((ToggleButton)sender).IsChecked == true;
+        if (_repeatTrack)
+        {
+            _preloadedNextPath = null;
+            _player.PreloadNext(null);
+        }
         UpdatePlayerTransport();
     }
 

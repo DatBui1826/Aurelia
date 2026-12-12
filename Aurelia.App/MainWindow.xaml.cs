@@ -460,6 +460,8 @@ public sealed partial class MainWindow : Window
     private void OpenLocalPlayback(string path, ExploreCard? sample = null, string? automaticOutput = null)
     {
         bool outputSuspended = _player.IsOutputSuspended;
+        _preloadedNextPath = null;
+        _player.SetReplayGainLinear(sample is null ? ComputeReplayGainForPath(path) : 1.0f);
         _player.Open(path);
         _localQueue = null;
         ReleaseDriveFile();
@@ -607,6 +609,7 @@ public sealed partial class MainWindow : Window
             if (match is not null) LocalFolderFiles.SelectedItem = match;
         }
         UpdateFavoriteButton();
+        UpdateReplayGainStatus();
         UpdateNowPlayingTrack(track);
         UpdateSmtcState(PlaybackIcon.Symbol == Symbol.Pause, track is not null);
         if (track is not null) _ = UpdateSmtcMetadataAsync(TrackTitle.Text, null, null, null);

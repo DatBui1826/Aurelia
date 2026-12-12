@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Aurelia.Audio;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -27,6 +28,8 @@ public sealed partial class MainWindow
         {
             _player.SetPreferredDevice(_sessionState.PreferredDeviceId);
         }
+        _replayGainMode = (ReplayGainMode)Math.Clamp(_sessionState.ReplayGainMode, 0, 2);
+        SyncReplayGainSelector();
     }
 
     private void SyncThemeMenuSelection(ElementTheme theme)
@@ -55,6 +58,7 @@ public sealed partial class MainWindow
         {
             await RunCommandAsync(() => Task.Run(() =>
             {
+                _player.SetReplayGainLinear(ComputeReplayGainForPath(path));
                 _player.Open(path);
                 _localQueue = null;
                 ReleaseDriveFile();
@@ -93,7 +97,8 @@ public sealed partial class MainWindow
             ShowRemainingTime: _showRemainingTime,
             LastLocalPath: localPath,
             PositionSeconds: position,
-            PreferredDeviceId: _player.PreferredDeviceId);
+            PreferredDeviceId: _player.PreferredDeviceId,
+            ReplayGainMode: (int)_replayGainMode);
         SessionStateStore.Save(SessionStateFile, _sessionState);
     }
 }
