@@ -12,6 +12,7 @@ public sealed partial class MainWindow
 {
     private MMDeviceEnumerator? _outputDevices;
     private DefaultDeviceChangedEventArgs? _pendingOutputChange;
+    private int _deviceRefreshQueued;
     private Task _outputSuspension = Task.CompletedTask;
     private bool _syncingOutputMode;
     private bool _syncingAudioDevices;
@@ -136,7 +137,11 @@ public sealed partial class MainWindow
                 {
                     Interlocked.Exchange(ref _pendingOutputChange, change);
                 }
+                QueueAudioDeviceTopologyRefresh();
             };
+            notifications.DeviceAdded += (_, _) => QueueAudioDeviceTopologyRefresh();
+            notifications.DeviceRemoved += (_, _) => QueueAudioDeviceTopologyRefresh();
+            notifications.DeviceStateChanged += (_, _) => QueueAudioDeviceTopologyRefresh();
             _outputDevices = devices;
         }
         catch (COMException exception)
@@ -144,6 +149,30 @@ public sealed partial class MainWindow
             devices?.Dispose();
             Debug.WriteLine(exception);
         }
+    }
+
+    private void QueueAudioDeviceTopologyRefresh()
+    {
+        if (_closing || Interlocked.Exchange(ref _deviceRefreshQueued, 1) != 0)
+        {
+            return;
+        }
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            Interlocked.Exchange(ref _deviceRefreshQueued, 0);
+            if (_closing) return;
+            bool clearedDead = _player.ClearDeadPreferredDevice();
+            RefreshAudioDeviceList();
+            if (clearedDead)
+            {
+                SaveSessionState();
+                if (_player.Track is not null && !_busy)
+                {
+                    _ = SuspendPlaybackForOutputChangeAsync();
+                }
+            }
+        });
     }
 
     private async Task UpdatePlaybackDisplayAsync()
@@ -242,10 +271,26 @@ public sealed partial class MainWindow
         }
     }
 
-    private void SetOutputPreference(bool preferExclusive)
+    private async void SetOutputPreference(bool preferExclusive)
     {
         _player.SetPreferExclusive(preferExclusive);
-        UpdateOutputModeControls(!_closing && !_busy && _driveCancellation is null);
+        bool ready = !_closing && !_busy && _driveCancellation is null;
+        UpdateOutputModeControls(ready);
+        if (ready && _player.Track is not null && !_player.IsOutputSuspended &&
+            _player.HasPlaybackSession && _player.IsOutputModeChangePending)
+        {
+            await RunCommandAsync(() => Task.Run(_player.ApplyOutputMode));
+            if (!_closing)
+            {
+                UpdateOutputModeControls(!_closing && !_busy && _driveCancellation is null);
+            }
+        }
+    }
+
+    private async Task RecoverExclusiveRuntimeErrorAsync(Exception error)
+    {
+        int? code = (error as COMException)?.HResult;
+        await RunCommandAsync(() => Task.Run(() => _player.FallbackToSharedFromExclusiveError(code)));
     }
 
     private void UpdateOutputModeControls(bool ready)

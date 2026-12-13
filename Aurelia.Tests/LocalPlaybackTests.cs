@@ -81,6 +81,24 @@ public sealed class LocalPlaybackTests
         throw new TimeoutException($"Expected playing at {minimum} or later. Last state: {player.GetSnapshot()}");
     }
 
+    [Fact]
+    public void ClearDeadPreferredDeviceResetsMissingEndpointIdAndApplyModeIsSafeWithoutTrack()
+    {
+        using var player = new LocalPlayer();
+        Assert.False(player.ClearDeadPreferredDevice());
+
+        player.SetPreferredDevice("{0.0.0.00000000}.{deadbeef-0000-0000-0000-000000000000}");
+        Assert.NotNull(player.PreferredDeviceId);
+        Assert.True(player.ClearDeadPreferredDevice());
+        Assert.Null(player.PreferredDeviceId);
+        Assert.False(player.ClearDeadPreferredDevice());
+
+        player.SetPreferExclusive(true);
+        player.ApplyOutputMode();
+        player.FallbackToSharedFromExclusiveError();
+        Assert.Null(player.Track);
+    }
+
     [DefaultAudioDeviceFact]
     public async Task RenderedClockSupportsResumeSeekAndReplayOnTheDefaultDevice()
     {

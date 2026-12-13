@@ -32,6 +32,7 @@ public sealed class LocalPlayer : IDisposable
     // NAudio lets queued samples finish playing on pause.
     private const int BufferMilliseconds = 50;
     private const int EndpointNotFound = unchecked((int)0x80070490);
+    private const int DeviceInUse = unchecked((int)0x8889000A);
 
     private WaveStream? _reader;
     private PlaybackSession? _session;
@@ -84,6 +85,41 @@ public sealed class LocalPlayer : IDisposable
         {
             RestartSession(reader, track, _equalizer, PreferExclusive, position: null, allowOutputChange: true);
         }
+    }
+
+    public bool ClearDeadPreferredDevice()
+    {
+        if (string.IsNullOrWhiteSpace(PreferredDeviceId))
+        {
+            return false;
+        }
+        using var device = PlaybackSession.TryResolveDevice(PreferredDeviceId);
+        if (device is not null)
+        {
+            return false;
+        }
+        PreferredDeviceId = null;
+        return true;
+    }
+
+    public void ApplyOutputMode()
+    {
+        if (Track is { } track && _reader is { } reader && !IsOutputSuspended && IsOutputModeChangePending)
+        {
+            RestartSession(reader, track, _equalizer, PreferExclusive, position: null, allowOutputChange: true);
+        }
+    }
+
+    public void FallbackToSharedFromExclusiveError(int? errorCode = null)
+    {
+        if (Track is not { } track || _reader is not { } reader || IsOutputSuspended)
+        {
+            return;
+        }
+        var fallback = new ExclusiveFallback(ExclusiveFallbackReason.EndpointUnavailable, errorCode);
+        RestartSession(reader, track, _equalizer, preferExclusive: false, position: null,
+            allowOutputChange: true, overrideFallback: fallback);
+        _session?.Player.Play();
     }
 
     public void SetSharedVolume(float volume)
@@ -343,7 +379,27 @@ public sealed class LocalPlayer : IDisposable
             RestartSession(reader, track, _equalizer, PreferExclusive, target, allowOutputChange: true);
         }
 
-        _session?.Player.Play();
+        PlayCurrentSessionOrFallback(reader, track);
+    }
+
+    private void PlayCurrentSessionOrFallback(WaveStream reader, TrackDetails track)
+    {
+        if (_session is not { } session)
+        {
+            return;
+        }
+
+        try
+        {
+            session.Player.Play();
+        }
+        catch (Exception ex) when (session.Mode == PlaybackMode.Exclusive && ex is COMException or InvalidOperationException)
+        {
+            var fallback = new ExclusiveFallback(ExclusiveFallbackReason.EndpointUnavailable, (ex as COMException)?.HResult);
+            RestartSession(reader, track, _equalizer, preferExclusive: false, position: null,
+                allowOutputChange: true, overrideFallback: fallback);
+            _session?.Player.Play();
+        }
     }
 
     public void Seek(TimeSpan position)
@@ -405,7 +461,7 @@ public sealed class LocalPlayer : IDisposable
     }
 
     private void RestartSession(WaveStream reader, TrackDetails track, ParametricEqualizer? equalizer,
-        bool preferExclusive, TimeSpan? position, bool allowOutputChange = false)
+        bool preferExclusive, TimeSpan? position, bool allowOutputChange = false, ExclusiveFallback? overrideFallback = null)
     {
         OutputCheckpoint? previous = null;
         PlaybackSession? replacement = null;
@@ -445,11 +501,36 @@ public sealed class LocalPlayer : IDisposable
                 EqualizerPreampDb = replacement.EqualizerPreampDb,
                 OutputDeviceName = replacement.Player.DeviceFriendlyName,
                 OutputMode = replacement.Mode,
-                Fallback = replacement.Fallback
+                Fallback = overrideFallback ?? replacement.Fallback
             };
             if (current.WasPlaying && target < track.Duration)
             {
-                replacement.Player.Play();
+                try
+                {
+                    replacement.Player.Play();
+                }
+                catch (Exception ex) when (replacement.Mode == PlaybackMode.Exclusive && ex is COMException or InvalidOperationException)
+                {
+                    replacement.Dispose();
+                    replacement = null;
+                    reader.CurrentTime = target;
+                    _startPosition = target == track.Duration ? target : reader.CurrentTime;
+                    var sharedFallback = new ExclusiveFallback(ExclusiveFallbackReason.EndpointUnavailable, (ex as COMException)?.HResult);
+                    replacement = new PlaybackSession(reader, equalizer, ReplayGainLinear, preferExclusive: false, PreferredDeviceId);
+                    replacement.LastPosition = _startPosition;
+                    updatedTrack = track with
+                    {
+                        Output = TrackFormat.FromWaveFormat(replacement.Player.OutputWaveFormat),
+                        Mix = TrackFormat.FromWaveFormat(replacement.Player.DeviceMixFormat),
+                        WasapiInput = replacement.Input,
+                        IsEqualized = replacement.IsEqualized,
+                        EqualizerPreampDb = replacement.EqualizerPreampDb,
+                        OutputDeviceName = replacement.Player.DeviceFriendlyName,
+                        OutputMode = replacement.Mode,
+                        Fallback = sharedFallback
+                    };
+                    replacement.Player.Play();
+                }
             }
 
             _session = replacement;
@@ -717,7 +798,7 @@ public sealed class LocalPlayer : IDisposable
             return next;
         }
 
-        private static MMDevice? TryResolveDevice(string? deviceId)
+        internal static MMDevice? TryResolveDevice(string? deviceId)
         {
             if (string.IsNullOrWhiteSpace(deviceId)) return null;
             try
@@ -738,8 +819,17 @@ public sealed class LocalPlayer : IDisposable
         {
             var builder = new WasapiPlayerBuilder().WithSharedMode().WithLatency(BufferMilliseconds);
             var device = TryResolveDevice(preferredDeviceId);
-            if (device is not null) builder = builder.WithDevice(device);
-            var player = builder.Build();
+            WasapiPlayer player;
+            try
+            {
+                if (device is not null) builder = builder.WithDevice(device);
+                player = builder.Build();
+            }
+            catch
+            {
+                device?.Dispose();
+                throw;
+            }
             try
             {
                 player.Init(input);
@@ -754,40 +844,61 @@ public sealed class LocalPlayer : IDisposable
 
         private static WasapiPlayer? TryOpenExclusive(IWaveProvider input, string? preferredDeviceId, out ExclusiveFallback? fallback)
         {
-            WasapiPlayer? candidate = null;
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                // NAudio's event-driven Exclusive path releases zero frames at EOF, which WASAPI rejects.
-                var builder = new WasapiPlayerBuilder().WithExclusiveMode().WithPollingSync().WithLatency(BufferMilliseconds);
-                var device = TryResolveDevice(preferredDeviceId);
-                if (device is not null) builder = builder.WithDevice(device);
-                candidate = builder.Build();
-                if (!candidate.GetPlaybackCapability(input.WaveFormat).Supported)
+                WasapiPlayer? candidate = null;
+                MMDevice? device = null;
+                try
+                {
+                    // NAudio's event-driven Exclusive path releases zero frames at EOF, which WASAPI rejects.
+                    var builder = new WasapiPlayerBuilder().WithExclusiveMode().WithPollingSync().WithLatency(BufferMilliseconds);
+                    device = TryResolveDevice(preferredDeviceId);
+                    if (device is not null) builder = builder.WithDevice(device);
+                    candidate = builder.Build();
+                    device = null;
+                    if (!candidate.GetPlaybackCapability(input.WaveFormat).Supported)
+                    {
+                        fallback = new ExclusiveFallback(ExclusiveFallbackReason.UnsupportedFormat);
+                        return null;
+                    }
+
+                    candidate.Init(new ExclusiveTailProvider(input, candidate));
+                    var opened = candidate;
+                    candidate = null;
+                    fallback = null;
+                    return opened;
+                }
+                catch (NotSupportedException)
                 {
                     fallback = new ExclusiveFallback(ExclusiveFallbackReason.UnsupportedFormat);
                     return null;
                 }
+                catch (COMException exception) when (attempt == 0 && exception.HResult == DeviceInUse)
+                {
+                    candidate?.Dispose();
+                    candidate = null;
+                    Thread.Sleep(120);
+                    continue;
+                }
+                catch (COMException exception)
+                {
+                    fallback = new ExclusiveFallback(ExclusiveFallbackReason.EndpointUnavailable, exception.HResult);
+                    return null;
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+                {
+                    fallback = new ExclusiveFallback(ExclusiveFallbackReason.EndpointUnavailable);
+                    return null;
+                }
+                finally
+                {
+                    device?.Dispose();
+                    candidate?.Dispose();
+                }
+            }
 
-                candidate.Init(new ExclusiveTailProvider(input, candidate));
-                var opened = candidate;
-                candidate = null;
-                fallback = null;
-                return opened;
-            }
-            catch (NotSupportedException)
-            {
-                fallback = new ExclusiveFallback(ExclusiveFallbackReason.UnsupportedFormat);
-                return null;
-            }
-            catch (COMException exception)
-            {
-                fallback = new ExclusiveFallback(ExclusiveFallbackReason.EndpointUnavailable, exception.HResult);
-                return null;
-            }
-            finally
-            {
-                candidate?.Dispose();
-            }
+            fallback = new ExclusiveFallback(ExclusiveFallbackReason.EndpointUnavailable);
+            return null;
         }
 
         private sealed class ExclusiveTailProvider(IWaveProvider input, WasapiPlayer player) : IWaveProvider

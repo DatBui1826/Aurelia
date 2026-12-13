@@ -655,7 +655,14 @@ public sealed partial class MainWindow : Window
             if (snapshot.Error is not null && snapshot.Error != _lastPlaybackError)
             {
                 _lastPlaybackError = snapshot.Error;
-                ShowError(snapshot.Error);
+                if (_player.Track?.OutputMode == PlaybackMode.Exclusive)
+                {
+                    _ = RecoverExclusiveRuntimeErrorAsync(snapshot.Error);
+                }
+                else
+                {
+                    ShowError(snapshot.Error);
+                }
             }
 
             return snapshot;
