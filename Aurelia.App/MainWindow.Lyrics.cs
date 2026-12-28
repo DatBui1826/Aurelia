@@ -1,9 +1,11 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Aurelia.Audio;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
 
 namespace Aurelia.App;
@@ -22,6 +24,10 @@ public sealed partial class MainWindow
     private int _lyricsOffset;
     private int _activeLyricsLine = -1;
     private LyricsDisplayLine[] _lyricsRows = [];
+    private bool _lyricsRenderSubscribed;
+    private TimeSpan _lyricsClockAnchor;
+    private long _lyricsClockTicks;
+    private bool _lyricsClockPlaying;
 
     private sealed class LyricsDisplayLine(LrcLine line, LrcLine karaokeLine) : INotifyPropertyChanged
     {
@@ -32,6 +38,7 @@ public sealed partial class MainWindow
         public KaraokeFrame Frame => new(karaokeLine, _wordPosition);
         public Visibility Current { get; private set; } = Visibility.Collapsed;
         public Visibility Other => Current == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        public double InactiveOpacity { get; private set; } = 0.44;
 
         public void SetCurrent(bool current)
         {
@@ -40,9 +47,19 @@ public sealed partial class MainWindow
             PropertyChanged?.Invoke(this, new(nameof(Other)));
         }
 
+        public void SetDistance(int distance)
+        {
+            double next = distance <= 1 ? 0.48 : distance == 2 ? 0.28 : 0.17;
+            if (Math.Abs(InactiveOpacity - next) > 0.005)
+            {
+                InactiveOpacity = next;
+                PropertyChanged?.Invoke(this, new(nameof(InactiveOpacity)));
+            }
+        }
+
         public void SetWordPosition(TimeSpan position, bool force = false)
         {
-            if (force || karaokeLine.Words.Any(word => word.StateAt(position) != word.StateAt(_wordPosition)))
+            if (force || Math.Abs((position - _wordPosition).TotalMilliseconds) >= 12)
             {
                 _wordPosition = position;
                 PropertyChanged?.Invoke(this, new(nameof(Frame)));
@@ -421,6 +438,7 @@ public sealed partial class MainWindow
         UpdateLyricsOffsetLabel();
         UpdateLyricsControls();
         UpdatePosition();
+        UpdateLyricsRenderSubscription();
         QueueLyricsFollow();
     }
 
@@ -440,8 +458,13 @@ public sealed partial class MainWindow
         }
     }
 
-    private void UpdateLyricsPosition(TimeSpan position)
+    private void UpdateLyricsPosition(TimeSpan position, bool isPlaying = false)
     {
+        _lyricsClockAnchor = position;
+        _lyricsClockTicks = Stopwatch.GetTimestamp();
+        _lyricsClockPlaying = isPlaying;
+        UpdateLyricsRenderSubscription();
+
         if (_lyrics is not { } lyrics)
         {
             return;
@@ -452,9 +475,10 @@ public sealed partial class MainWindow
         if (active != _activeLyricsLine || LyricsLines.SelectedIndex != active)
         {
             bool changed = active != _activeLyricsLine;
-            if (changed && _activeLyricsLine >= 0)
+            int previousActive = _activeLyricsLine;
+            if (changed && previousActive >= 0 && previousActive < _lyricsRows.Length)
             {
-                _lyricsRows[_activeLyricsLine].SetCurrent(false);
+                _lyricsRows[previousActive].SetCurrent(false);
             }
             _activeLyricsLine = active;
             LyricsLines.SelectedIndex = active;
@@ -465,6 +489,7 @@ public sealed partial class MainWindow
                     _lyricsRows[active].SetCurrent(true);
                     _lyricsRows[active].SetWordPosition(wordPos, force: true);
                 }
+                UpdateLyricsDepthOpacity(active, previousActive);
                 ScrollToActiveLyricsLine();
             }
             else if (active >= 0)
@@ -476,6 +501,48 @@ public sealed partial class MainWindow
         {
             _lyricsRows[active].SetWordPosition(wordPos);
         }
+    }
+
+    private void UpdateLyricsDepthOpacity(int active, int previousActive)
+    {
+        if (_lyricsRows.Length == 0) return;
+        bool fullPass = active < 0 || previousActive < 0;
+        int min = fullPass ? 0 : Math.Max(0, Math.Min(active, previousActive) - 4);
+        int max = fullPass ? _lyricsRows.Length - 1 : Math.Min(_lyricsRows.Length - 1, Math.Max(active, previousActive) + 4);
+        for (int i = min; i <= max; i++)
+        {
+            _lyricsRows[i].SetDistance(active < 0 ? 1 : Math.Abs(i - active));
+        }
+    }
+
+    private void UpdateLyricsRenderSubscription()
+    {
+        bool shouldRun = !_closing && _lyrics is not null && _lyricsClockPlaying && LyricsPaneVisible;
+        if (shouldRun && !_lyricsRenderSubscribed)
+        {
+            CompositionTarget.Rendering += OnLyricsRendering;
+            _lyricsRenderSubscribed = true;
+        }
+        else if (!shouldRun && _lyricsRenderSubscribed)
+        {
+            CompositionTarget.Rendering -= OnLyricsRendering;
+            _lyricsRenderSubscribed = false;
+        }
+    }
+
+    private void OnLyricsRendering(object? sender, object args)
+    {
+        if (_closing || _lyrics is not { } lyrics || !_lyricsClockPlaying || !LyricsPaneVisible)
+        {
+            UpdateLyricsRenderSubscription();
+            return;
+        }
+
+        if (_activeLyricsLine < 0 || _activeLyricsLine >= _lyricsRows.Length) return;
+        double elapsedSec = Math.Clamp(Stopwatch.GetElapsedTime(_lyricsClockTicks).TotalSeconds, 0.0, 0.18);
+        TimeSpan smoothPos = _lyricsClockAnchor + TimeSpan.FromSeconds(elapsedSec);
+        TimeSpan wordPos = lyrics.GetTimingPosition(smoothPos, _lyricsOffset);
+        _lyricsRows[_activeLyricsLine].SetWordPosition(wordPos);
     }
 
     private void LyricsAutoScrollClicked(object sender, RoutedEventArgs args) => ScrollToActiveLyricsLine();

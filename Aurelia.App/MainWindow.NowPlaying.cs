@@ -64,6 +64,7 @@ public sealed partial class MainWindow
         SideLyrics.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
         NowLyricsPanel.Visibility = side || NowTabs.SelectedItem == NowLyricsTab ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(PlayerLyricsShortcut, side ? "Đóng khung lời" : "Xem lời bài hát");
+        UpdateLyricsRenderSubscription();
         QueueLyricsFollow();
     }
 

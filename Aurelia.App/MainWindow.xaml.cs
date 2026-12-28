@@ -648,7 +648,7 @@ public sealed partial class MainWindow : Window
             _updatingTimeline = true;
             Timeline.Value = snapshot.Position.TotalSeconds;
             _updatingTimeline = false;
-            UpdateLyricsPosition(snapshot.Position);
+            UpdateLyricsPosition(snapshot.Position, snapshot.IsPlaying);
             UpdateNowQueue();
             UpdateSmtcState(snapshot.IsPlaying, _player.Track is not null);
             if (_sleepDeadline is not null) UpdateSleepTimerDisplay();
@@ -739,6 +739,7 @@ public sealed partial class MainWindow : Window
         _displayTimer.Stop();
         _seekTimer.Stop();
         _visualizerTimer?.Stop();
+        UpdateLyricsRenderSubscription();
         _outputDevices?.Dispose();
         if (!_busy)
         {

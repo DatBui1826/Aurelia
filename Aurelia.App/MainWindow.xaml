@@ -869,13 +869,13 @@
                                     <ListView.ItemTemplate>
                                         <DataTemplate>
                                             <Grid>
-                                                <TextBlock Text="{Binding Text}" FontSize="22" FontWeight="SemiBold" LineHeight="32" TextWrapping="Wrap" Opacity="0.46"
+                                                <TextBlock Text="{Binding Text}" FontSize="22" FontWeight="SemiBold" LineHeight="32" TextWrapping="Wrap" Opacity="{Binding InactiveOpacity}"
                                                     Foreground="{ThemeResource AureliaInactiveLyricBrush}" Visibility="{Binding Other}" />
-                                                <TextBlock FontSize="32" FontWeight="Bold" LineHeight="44" TextWrapping="Wrap"
-                                                    Foreground="{ThemeResource AureliaActiveLyricBrush}" Visibility="{Binding Current}"
-                                                    AutomationProperties.Name="{Binding Text}" local:KaraokeText.Frame="{Binding Frame}"
-                                                    local:KaraokeText.PendingBrush="{ThemeResource AureliaPendingLyricBrush}"
-                                                    local:KaraokeText.ActiveWordBrush="{ThemeResource AureliaActiveWordBrush}" />
+                                                <local:KaraokeLinePanel Visibility="{Binding Current}" WordFontSize="32"
+                                                    AutomationProperties.Name="{Binding Text}" Frame="{Binding Frame}"
+                                                    SungBrush="{ThemeResource AureliaActiveLyricBrush}"
+                                                    PendingBrush="{ThemeResource AureliaPendingLyricBrush}"
+                                                    ActiveWordBrush="{ThemeResource AureliaActiveWordBrush}" />
                                             </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
