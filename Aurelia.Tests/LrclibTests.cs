@@ -48,4 +48,15 @@ public sealed class LrclibTests
 
         Assert.Equal(plain, LrclibClient.Match(query, TimeSpan.FromSeconds(121), [malformed, plain]));
     }
+
+    [Fact]
+    public void FlexibleMatchFindsSyncedLyricsForRemixTitlesAndSlightDurationDifferences()
+    {
+        var query = new LyricsQuery("Ghệ Đẹp - Remix", "Cain, LCKing, TiLo");
+        var synced = new LyricsCandidate("Ghệ Đẹp", "LCKing", "Single", 214, false, "Lời thường", "[00:10.00]Ghệ đẹp nhất cả khu");
+
+        Assert.Equal("Ghệ Đẹp", LrclibClient.StripTitleDecorators("Ghệ Đẹp - Remix"));
+        Assert.Equal("Romantic Homicide", LrclibClient.StripTitleDecorators("Romantic Homicide (feat. Guest) [Remastered]"));
+        Assert.Equal(synced, LrclibClient.MatchFlexible(query, TimeSpan.FromSeconds(210), [synced]));
+    }
 }

@@ -121,6 +121,172 @@ public sealed partial class LrcLyrics
     public TimeSpan GetTimingPosition(TimeSpan position, int correctionMilliseconds = 0)
         => TimeSpan.FromTicks((long)Math.Clamp((decimal)position.Ticks + OffsetTicks(correctionMilliseconds), long.MinValue, long.MaxValue));
 
+    public LrcLyrics WithUniversalWordTiming(TimeSpan? trackDuration = null)
+    {
+        if (Lines.Count == 0) return this;
+        var enhanced = new LrcLine[Lines.Count];
+        for (int i = 0; i < Lines.Count; i++)
+        {
+            var line = Lines[i];
+            if (line.Words.Count > 0 || string.IsNullOrWhiteSpace(line.Text))
+            {
+                enhanced[i] = line;
+                continue;
+            }
+
+            TimeSpan? nextTime = null;
+            for (int j = i + 1; j < Lines.Count; j++)
+            {
+                if (Lines[j].Time > line.Time)
+                {
+                    nextTime = Lines[j].Time;
+                    break;
+                }
+            }
+            if (nextTime is null && trackDuration is { } total && total > line.Time)
+            {
+                nextTime = total;
+            }
+            enhanced[i] = BuildEstimatedWordLine(line, nextTime);
+        }
+        return new LrcLyrics(enhanced, OffsetMilliseconds);
+    }
+
+    public static LrcLyrics? FromPlainText(string? plainText, TimeSpan trackDuration)
+    {
+        if (string.IsNullOrWhiteSpace(plainText)) return null;
+        double totalSeconds = trackDuration > TimeSpan.Zero ? trackDuration.TotalSeconds : 180.0;
+
+        string[] rawLines = plainText.ReplaceLineEndings("\n").Split('\n');
+        var entries = new List<(string? Text, double Weight)>();
+        bool previousWasBlank = true;
+        foreach (string raw in rawLines)
+        {
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+            {
+                if (!previousWasBlank && entries.Count > 0)
+                {
+                    entries.Add((null, 1.4)); // Stanza breathing pause
+                }
+                previousWasBlank = true;
+                continue;
+            }
+            previousWasBlank = false;
+            int nonSpace = 0;
+            foreach (char c in trimmed)
+            {
+                if (!char.IsWhiteSpace(c)) nonSpace++;
+            }
+            double weight = Math.Clamp(0.65 + nonSpace * 0.06, 0.85, 4.5);
+            entries.Add((trimmed, weight));
+        }
+
+        while (entries.Count > 0 && entries[^1].Text is null)
+        {
+            entries.RemoveAt(entries.Count - 1);
+        }
+        if (entries.Count == 0) return null;
+
+        double intro = Math.Clamp(totalSeconds * 0.065, Math.Min(2.0, totalSeconds * 0.1), 14.0);
+        double outro = Math.Clamp(totalSeconds * 0.055, Math.Min(1.5, totalSeconds * 0.08), 12.0);
+        double activeSpan = Math.Max(totalSeconds * 0.5, totalSeconds - intro - outro);
+        double totalWeight = entries.Sum(e => e.Weight);
+
+        var lines = new List<LrcLine>(entries.Count);
+        double cursor = intro;
+        foreach (var entry in entries)
+        {
+            double slice = activeSpan * entry.Weight / totalWeight;
+            if (entry.Text is not null)
+            {
+                lines.Add(new LrcLine(TimeSpan.FromSeconds(cursor), entry.Text));
+            }
+            cursor += slice;
+        }
+
+        return new LrcLyrics(lines.ToArray(), 0).WithUniversalWordTiming(TimeSpan.FromSeconds(totalSeconds));
+    }
+
+    public static LrcLine BuildEstimatedWordLine(LrcLine line, TimeSpan? nextTime)
+    {
+        if (line.Words.Count > 0 || string.IsNullOrWhiteSpace(line.Text))
+        {
+            return line;
+        }
+
+        string text = line.Text;
+        var spans = TokenizeKaraokeSpans(text);
+        if (spans.Count == 0) return line;
+
+        int totalChars = spans.Sum(s => Math.Max(1, s.Length));
+        double naturalSeconds = Math.Clamp(spans.Count * 0.28 + totalChars * 0.045, 0.85, 6.2);
+        double durationSeconds;
+        if (nextTime is { } next && next > line.Time)
+        {
+            double gapSeconds = (next - line.Time).TotalSeconds;
+            double maxInGap = Math.Max(0.45, gapSeconds * 0.92);
+            // Short phrases before long instrumental gaps finish naturally; tight lines fit cleanly inside the gap.
+            durationSeconds = gapSeconds <= naturalSeconds * 1.45
+                ? maxInGap
+                : Math.Min(maxInGap, naturalSeconds * 1.15);
+        }
+        else
+        {
+            durationSeconds = naturalSeconds;
+        }
+
+        var words = new LrcWord[spans.Count];
+        double totalWeight = spans.Sum(s => 0.45 + Math.Max(1, s.Length) * 0.22);
+        double cursor = 0;
+        for (int w = 0; w < spans.Count; w++)
+        {
+            double weight = 0.45 + Math.Max(1, spans[w].Length) * 0.22;
+            double slice = durationSeconds * weight / totalWeight;
+            TimeSpan start = line.Time + TimeSpan.FromSeconds(cursor);
+            TimeSpan end = line.Time + TimeSpan.FromSeconds(cursor + slice);
+            words[w] = new LrcWord(spans[w].Index, spans[w].Length, start, end);
+            cursor += slice;
+        }
+        return line with { Words = words };
+    }
+
+    private static List<(int Index, int Length)> TokenizeKaraokeSpans(string text)
+    {
+        var spans = new List<(int Index, int Length)>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+            if (i >= text.Length) break;
+
+            if (IsCjkSyllableChar(text[i]))
+            {
+                int start = i;
+                i++;
+                // Keep small kana / prolonged sound mark / attached punctuation with the preceding CJK syllable
+                while (i < text.Length && IsCjkContinuation(text[i])) i++;
+                spans.Add((start, i - start));
+                continue;
+            }
+
+            int wordStart = i;
+            while (i < text.Length && !char.IsWhiteSpace(text[i]) && !IsCjkSyllableChar(text[i])) i++;
+            if (i > wordStart) spans.Add((wordStart, i - wordStart));
+        }
+        return spans;
+    }
+
+    private static bool IsCjkSyllableChar(char c) =>
+        (c >= '\u3040' && c <= '\u30FF') || // Hiragana & Katakana
+        (c >= '\u4E00' && c <= '\u9FFF') || // CJK Unified Ideographs
+        (c >= '\u3400' && c <= '\u4DBF');   // CJK Extension A
+
+    private static bool IsCjkContinuation(char c) =>
+        c is 'ー' or 'っ' or 'ッ' or 'ゃ' or 'ゅ' or 'ょ' or 'ャ' or 'ュ' or 'ョ'
+            or 'ぁ' or 'ぃ' or 'ぅ' or 'ぇ' or 'ぉ' or 'ァ' or 'ィ' or 'ゥ' or 'ェ' or 'ォ'
+            or '、' or '。' or '！' or '？' or '」' or '』' or '）' or ',' or '.' or '!' or '?';
+
     private long OffsetTicks(int correctionMilliseconds)
         => ((long)OffsetMilliseconds + correctionMilliseconds) * TimeSpan.TicksPerMillisecond;
 

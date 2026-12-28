@@ -24,13 +24,26 @@ internal readonly partial record struct LyricsFileMetadata(LyricsQuery? Query, E
                 ? new LyricsQuery(title, artist, tags.Album)
                 : fallback;
             var embedded = audio is TagLib.Flac.File && audio.GetTag(TagLib.TagTypes.Xiph, false) is XiphComment comment
-                ? ReadEmbedded(comment) : null;
+                ? ReadEmbedded(comment)
+                : ReadGenericEmbedded(audio.Tag.Lyrics);
             return new LyricsFileMetadata(query, embedded);
         }
         catch (Exception exception) when (AudioFileTags.IsReadError(exception))
         {
             return new LyricsFileMetadata(fallback, null);
         }
+    }
+
+    private static EmbeddedLyrics? ReadGenericEmbedded(string? rawLyrics)
+    {
+        if (string.IsNullOrWhiteSpace(rawLyrics) || rawLyrics.Length > 1_048_576) return null;
+        LrcLyrics timed = LrcLyrics.Parse(rawLyrics);
+        if (timed.Lines.Any(line => line.Text.Length > 0))
+        {
+            return new EmbeddedLyrics(timed, null);
+        }
+        string untimed = LrcControlLine().Replace(rawLyrics.ReplaceLineEndings("\n"), "").Trim();
+        return untimed.Length == 0 ? null : new EmbeddedLyrics(null, untimed);
     }
 
     private static EmbeddedLyrics? ReadEmbedded(XiphComment comment)

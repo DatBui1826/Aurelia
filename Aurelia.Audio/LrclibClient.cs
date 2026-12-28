@@ -114,6 +114,45 @@ public sealed partial class LrclibClient
         return ambiguous ? null : best.Candidate;
     }
 
+    public static LyricsCandidate? MatchFlexible(LyricsQuery query, TimeSpan duration, IEnumerable<LyricsCandidate> candidates)
+    {
+        if (duration <= TimeSpan.Zero) return null;
+        string cleanTitle = Normalize(StripTitleDecorators(query.Title));
+        string rawTitle = Normalize(query.Title);
+        var artists = Artists(query.Artist).Select(Normalize).Where(a => a.Length > 0).ToHashSet(StringComparer.Ordinal);
+        if (cleanTitle.Length == 0) return null;
+
+        var matches = candidates
+            .Where(c => c is not null && !c.Instrumental &&
+                (HasTimedWords(c.SyncedLyrics) || !string.IsNullOrWhiteSpace(c.PlainLyrics)) &&
+                Math.Abs(c.DurationSeconds - duration.TotalSeconds) <= 8)
+            .Select(c =>
+            {
+                string candRaw = Normalize(c.Title);
+                string candClean = Normalize(StripTitleDecorators(c.Title));
+                bool titleMatch = candRaw == rawTitle || candClean == cleanTitle;
+                var candArtists = Artists(c.Artist).Select(Normalize).ToArray();
+                bool artistOverlap = artists.Count == 0 || candArtists.Any(a => artists.Contains(a));
+                bool synced = HasTimedWords(c.SyncedLyrics);
+                double dist = Math.Abs(c.DurationSeconds - duration.TotalSeconds);
+                return (Candidate: c, TitleMatch: titleMatch, ArtistOverlap: artistOverlap, Synced: synced, Distance: dist);
+            })
+            .Where(m => m.TitleMatch && m.ArtistOverlap)
+            .OrderByDescending(m => m.Synced)
+            .ThenBy(m => m.Distance)
+            .ToArray();
+
+        return matches.Length > 0 ? matches[0].Candidate : null;
+    }
+
+    public static string StripTitleDecorators(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return "";
+        string cleaned = TitleDecoratorPattern().Replace(title, " ");
+        cleaned = TrailingRemixPattern().Replace(cleaned, "");
+        return cleaned.Trim();
+    }
+
     public static bool HasTimedWords(string? text) => !string.IsNullOrWhiteSpace(text) &&
         LrcLyrics.Parse(text).Lines.Any(line => line.Text.Length > 0);
 
@@ -155,4 +194,12 @@ public sealed partial class LrclibClient
 
     [GeneratedRegex(@"[^\p{L}\p{M}\p{Nd}]+", RegexOptions.CultureInvariant)]
     private static partial Regex WordSeparator();
+
+    [GeneratedRegex(@"[\(\[][^\)\]]*(?:feat\.?|ft\.?|remix|remaster(?:ed)?|live|version|ver\.?|edit|mix|official|audio|mv|prod\.?)[^\)\]]*[\)\]]",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TitleDecoratorPattern();
+
+    [GeneratedRegex(@"\s*[-–—]\s*(?:remix|remaster(?:ed)?|live|radio\s+edit|acoustic|extended|instrumental)\b.*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TrailingRemixPattern();
 }

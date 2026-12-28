@@ -60,18 +60,19 @@ public sealed partial class MainWindow
                 var query = new LyricsQuery(qTitle, qArtist);
                 var candidates = await _lyricsClient.SearchAsync(query, token);
                 var items = candidates
-                    .Where(c => LrclibClient.HasTimedWords(c.SyncedLyrics))
+                    .Where(c => LrclibClient.HasTimedWords(c.SyncedLyrics) || !string.IsNullOrWhiteSpace(c.PlainLyrics))
+                    .OrderByDescending(c => LrclibClient.HasTimedWords(c.SyncedLyrics))
                     .Select(c => new ManualLyricsItem(c))
                     .ToArray();
                 resultsList.ItemsSource = items;
                 if (items.Length > 0)
                 {
                     resultsList.SelectedIndex = 0;
-                    statusText.Text = $"Tìm thấy {items.Length} bản lời đồng bộ. Chọn 1 bản rồi bấm Áp dụng.";
+                    statusText.Text = $"Tìm thấy {items.Length} bản lời. Chọn 1 bản rồi bấm Áp dụng.";
                 }
                 else
                 {
-                    statusText.Text = "Không tìm thấy bản lời đồng bộ (.lrc). Hãy thử rút gọn tên bài (bỏ Remix/feat) hoặc xóa tên nghệ sĩ.";
+                    statusText.Text = "Không tìm thấy lời trên LRCLIB. Hãy thử rút gọn tên bài (bỏ Remix/feat) hoặc xóa tên nghệ sĩ.";
                 }
             }
             catch (OperationCanceledException) { }
@@ -108,14 +109,20 @@ public sealed partial class MainWindow
         dialog.Opened += async (_, _) => await RunSearchAsync();
 
         var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary && resultsList.SelectedItem is ManualLyricsItem picked &&
-            picked.Candidate.SyncedLyrics is { } syncedText && IsCurrentLyricsTrack(track))
+        if (result == ContentDialogResult.Primary && resultsList.SelectedItem is ManualLyricsItem picked && IsCurrentLyricsTrack(track))
         {
             try
             {
-                var parsed = ParseLrc(syncedText);
-                await Task.Run(() => _lyricsStore.SaveText(track.Key, syncedText));
-                SetLyrics(parsed, _lyricsOffset, "Lời đồng bộ · LRCLIB (đã chọn)");
+                if (picked.Candidate.SyncedLyrics is { } syncedText && LrclibClient.HasTimedWords(syncedText))
+                {
+                    var parsed = ParseLrc(syncedText);
+                    await Task.Run(() => _lyricsStore.SaveText(track.Key, syncedText));
+                    SetLyrics(parsed, _lyricsOffset, "Lời đồng bộ · LRCLIB (đã chọn)");
+                }
+                else if (!string.IsNullOrWhiteSpace(picked.Candidate.PlainLyrics))
+                {
+                    SetLyrics(null, _lyricsOffset, "Lời thường · LRCLIB (đã chọn)", picked.Candidate.PlainLyrics);
+                }
             }
             catch (Exception error)
             {
@@ -168,6 +175,55 @@ public sealed partial class MainWindow
         }));
     }
 
+    private CancellationTokenSource? _nextLyricsPrefetchCts;
+    private string? _lastPrefetchedLyricsPath;
+
+    private void PrefetchNextLocalTrackLyrics()
+    {
+        if (_closing || _localQueue?.Peek(previous: false) is not { } nextTrack) return;
+        if (string.Equals(_lastPrefetchedLyricsPath, nextTrack.Path, StringComparison.OrdinalIgnoreCase)) return;
+        if (!File.Exists(nextTrack.Path)) return;
+        _lastPrefetchedLyricsPath = nextTrack.Path;
+
+        _nextLyricsPrefetchCts?.Cancel();
+        _nextLyricsPrefetchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _nextLyricsPrefetchCts = cts;
+        CancellationToken token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var track = LyricsTrack.ForLocalFile(nextTrack.Path);
+                if (track.Sidecar is { } sidecar && File.Exists(sidecar)) return;
+                if (_lyricsStore.Read(track.Key).Text is not null) return;
+                string revision = track.Revision();
+                if (_lyricsStore.ReadOnline(track.Key, revision) is not null) return;
+
+                var metadata = LyricsFileMetadata.Read(track.AudioPath, track.Name);
+                if (metadata.Embedded?.Timed is not null || metadata.Query is not { } query) return;
+
+                TimeSpan duration;
+                using (var f = TagLib.File.Create(track.AudioPath, TagLib.ReadStyle.Average))
+                {
+                    duration = f.Properties.Duration;
+                }
+                if (duration <= TimeSpan.Zero) return;
+
+                var online = await FindOnlineLyricsAsync(track, query, duration, token, retryOnline: false).ConfigureAwait(false);
+                if (online is not null && !token.IsCancellationRequested)
+                {
+                    _lyricsStore.SaveOnline(track.Key, revision, online);
+                }
+            }
+            catch
+            {
+                // Background prefetch is strictly best-effort.
+            }
+        }, token);
+    }
+
     private async Task<OnlineLyrics?> FindOnlineLyricsAsync(LyricsTrack track, LyricsQuery? query, TimeSpan duration,
         CancellationToken cancellationToken, bool retryOnline)
     {
@@ -176,19 +232,41 @@ public sealed partial class MainWindow
             return null;
         }
 
-        LyricsCandidate? result = null;
+        LyricsCandidate? best = null;
         if (!retryOnline && track.Prefetch is { } prefetch && await prefetch.Candidates.WaitAsync(cancellationToken) is { } early)
         {
-            result = LrclibClient.Match(query, duration, early);
-            if (result is not null || prefetch.Query == query)
+            best = LrclibClient.Match(query, duration, early) ?? LrclibClient.MatchFlexible(query, duration, early);
+            if (best is not null && LrclibClient.HasTimedWords(best.SyncedLyrics))
             {
-                return ToOnlineLyrics(result);
+                return ToOnlineLyrics(best);
             }
         }
 
         var candidates = await _lyricsClient.SearchAsync(query, cancellationToken);
-        result = LrclibClient.Match(query, duration, candidates);
-        return ToOnlineLyrics(result);
+        best = LrclibClient.Match(query, duration, candidates) ?? LrclibClient.MatchFlexible(query, duration, candidates) ?? best;
+        if (best is not null && LrclibClient.HasTimedWords(best.SyncedLyrics))
+        {
+            return ToOnlineLyrics(best);
+        }
+
+        // Broaden search: drop album and strip Remix/feat decorators to find synced LRC more reliably.
+        string stripped = LrclibClient.StripTitleDecorators(query.Title);
+        bool worthRetry = !string.IsNullOrWhiteSpace(query.Album) ||
+            (!string.IsNullOrWhiteSpace(stripped) && !string.Equals(stripped, query.Title, StringComparison.OrdinalIgnoreCase));
+        if (worthRetry)
+        {
+            var broaderQuery = new LyricsQuery(string.IsNullOrWhiteSpace(stripped) ? query.Title : stripped, query.Artist, Album: null);
+            var broaderCandidates = await _lyricsClient.SearchAsync(broaderQuery, cancellationToken);
+            var broaderMatch = LrclibClient.Match(broaderQuery, duration, broaderCandidates)
+                ?? LrclibClient.MatchFlexible(broaderQuery, duration, broaderCandidates);
+            if (broaderMatch is not null &&
+                (LrclibClient.HasTimedWords(broaderMatch.SyncedLyrics) || best is null))
+            {
+                best = broaderMatch;
+            }
+        }
+
+        return ToOnlineLyrics(best);
     }
 
     private static OnlineLyrics? ToOnlineLyrics(LyricsCandidate? candidate)

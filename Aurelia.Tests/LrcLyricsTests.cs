@@ -108,4 +108,37 @@ public sealed class LrcLyricsTests
         Assert.Equal(0, lyrics.OffsetMilliseconds);
         Assert.Empty(lyrics.Lines);
     }
+
+    [Fact]
+    public void UniversalWordTimingCoversLineSyncedAndCjkLyrics()
+    {
+        var raw = LrcLyrics.Parse("[00:05.00]Ánh đèn vàng rơi\n[00:25.00]君の名前を呼ぶ\n[00:30.00]Cuối bài");
+        Assert.False(raw.HasWordTiming);
+
+        var universal = raw.WithUniversalWordTiming(TimeSpan.FromSeconds(36));
+        Assert.True(universal.HasWordTiming);
+
+        // Short 4-word Vietnamese line before a 20s instrumental gap finishes naturally instead of stretching 18s.
+        var vnWords = universal.Lines[0].Words;
+        Assert.Equal(4, vnWords.Count);
+        Assert.True((vnWords[^1].End!.Value - vnWords[0].Start).TotalSeconds < 5.0);
+
+        // Japanese CJK line without spaces is tokenized into syllable-level spans.
+        var jpWords = universal.Lines[1].Words;
+        Assert.True(jpWords.Count >= 6);
+    }
+
+    [Fact]
+    public void PlainLyricsSynthesizeWordSyncedKaraokeAcrossTrackDuration()
+    {
+        string plain = "Dòng một mở đầu\nDòng hai tiếp nối\n\nĐiệp khúc vang lên rất dài để thử trọng số";
+        var lyrics = LrcLyrics.FromPlainText(plain, TimeSpan.FromSeconds(180));
+
+        Assert.NotNull(lyrics);
+        Assert.True(lyrics!.HasWordTiming);
+        Assert.Equal(3, lyrics.Lines.Count);
+        Assert.True(lyrics.Lines[0].Time > TimeSpan.FromSeconds(2));
+        Assert.True(lyrics.Lines[2].Time > lyrics.Lines[1].Time);
+        Assert.All(lyrics.Lines, line => Assert.NotEmpty(line.Words));
+    }
 }

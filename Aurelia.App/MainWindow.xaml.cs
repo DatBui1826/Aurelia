@@ -812,6 +812,7 @@ public sealed partial class MainWindow : Window
         _driveCancellation?.Cancel();
         _genreIndexCancellation?.Cancel();
         _lyricsLookupCancellation?.Cancel();
+        _nextLyricsPrefetchCts?.Cancel();
         _localFolderScan?.Cancel();
         _openedLyricsTrack?.Prefetch?.Dispose();
         _displayTimer.Stop();

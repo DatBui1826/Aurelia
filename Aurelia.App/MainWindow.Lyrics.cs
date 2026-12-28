@@ -29,13 +29,13 @@ public sealed partial class MainWindow
     private long _lyricsClockTicks;
     private bool _lyricsClockPlaying;
 
-    private sealed class LyricsDisplayLine(LrcLine line, LrcLine karaokeLine) : INotifyPropertyChanged
+    private sealed class LyricsDisplayLine(LrcLine line) : INotifyPropertyChanged
     {
         private TimeSpan _wordPosition = TimeSpan.MinValue;
         public event PropertyChangedEventHandler? PropertyChanged;
         public LrcLine Line { get; } = line;
         public string Text => Line.Text;
-        public KaraokeFrame Frame => new(karaokeLine, _wordPosition);
+        public KaraokeFrame Frame => new(Line, _wordPosition);
         public Visibility Current { get; private set; } = Visibility.Collapsed;
         public Visibility Other => Current == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         public double InactiveOpacity { get; private set; } = 0.44;
@@ -65,43 +65,6 @@ public sealed partial class MainWindow
                 PropertyChanged?.Invoke(this, new(nameof(Frame)));
             }
         }
-    }
-
-    private static LrcLine BuildKaraokeLine(LrcLine line, TimeSpan? nextTime)
-    {
-        if (line.Words.Count > 0 || string.IsNullOrWhiteSpace(line.Text))
-        {
-            return line;
-        }
-
-        string text = line.Text;
-        var spans = new List<(int Index, int Length)>();
-        int i = 0;
-        while (i < text.Length)
-        {
-            while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
-            int start = i;
-            while (i < text.Length && !char.IsWhiteSpace(text[i])) i++;
-            if (i > start) spans.Add((start, i - start));
-        }
-        if (spans.Count == 0) return line;
-
-        double rawSeconds = nextTime is { } next && next > line.Time
-            ? (next - line.Time).TotalSeconds
-            : Math.Clamp(spans.Count * 0.42, 1.5, 5.5);
-        double durationSeconds = Math.Clamp(rawSeconds * 0.92, 0.9, 7.0);
-        int totalChars = spans.Sum(s => Math.Max(1, s.Length));
-        var words = new LrcWord[spans.Count];
-        double cursor = 0;
-        for (int w = 0; w < spans.Count; w++)
-        {
-            double slice = durationSeconds * Math.Max(1, spans[w].Length) / totalChars;
-            TimeSpan start = line.Time + TimeSpan.FromSeconds(cursor);
-            TimeSpan end = line.Time + TimeSpan.FromSeconds(cursor + slice);
-            words[w] = new LrcWord(spans[w].Index, spans[w].Length, start, end);
-            cursor += slice;
-        }
-        return line with { Words = words };
     }
 
     private sealed record LyricsTrack(string Key, string AudioPath, string Name, string? Sidecar,
@@ -292,6 +255,7 @@ public sealed partial class MainWindow
             {
                 _lyricsLoading = false;
                 UpdateLyricsControls();
+                PrefetchNextLocalTrackLyrics();
             }
         }
     }
@@ -417,15 +381,25 @@ public sealed partial class MainWindow
 
     private void SetLyrics(LrcLyrics? lyrics, int offset, string status, string? plain = null)
     {
+        TimeSpan? trackDuration = _player.Track?.Duration;
+        bool estimatedFromPlain = false;
+        if (lyrics is not null)
+        {
+            lyrics = lyrics.WithUniversalWordTiming(trackDuration);
+        }
+        else if (!string.IsNullOrWhiteSpace(plain) &&
+            LrcLyrics.FromPlainText(plain, trackDuration ?? TimeSpan.Zero) is { } synthesized)
+        {
+            lyrics = synthesized;
+            plain = null;
+            estimatedFromPlain = true;
+        }
+
         _lyrics = lyrics;
         NowWordSync.Visibility = lyrics?.HasWordTiming == true ? Visibility.Visible : Visibility.Collapsed;
         _lyricsOffset = offset;
         _activeLyricsLine = -1;
-        _lyricsRows = lyrics is null ? [] : lyrics.Lines.Select((line, index) =>
-        {
-            TimeSpan? nextTime = index + 1 < lyrics.Lines.Count ? lyrics.Lines[index + 1].Time : null;
-            return new LyricsDisplayLine(line, BuildKaraokeLine(line, nextTime));
-        }).ToArray();
+        _lyricsRows = lyrics is null ? [] : lyrics.Lines.Select(line => new LyricsDisplayLine(line)).ToArray();
         LyricsLines.ItemsSource = _lyricsRows;
         LyricsLines.SelectedIndex = -1;
         LyricsLines.Visibility = lyrics is null ? Visibility.Collapsed : Visibility.Visible;
@@ -434,7 +408,12 @@ public sealed partial class MainWindow
         PlainLyrics.Text = plain ?? "";
         PlainLyricsPanel.Visibility = string.IsNullOrWhiteSpace(plain) ? Visibility.Collapsed : Visibility.Visible;
         LyricsAutoScroll.IsEnabled = lyrics is not null;
-        ShowLyricsStatus(lyrics?.HasWordTiming == true ? status.Replace("Lời đồng bộ", "Đồng bộ từng từ", StringComparison.Ordinal) : status);
+        string displayStatus = estimatedFromPlain
+            ? "Đồng bộ từng từ (ước lượng tự động)"
+            : lyrics?.HasWordTiming == true
+                ? status.Replace("Lời đồng bộ", "Đồng bộ từng từ", StringComparison.Ordinal)
+                : status;
+        ShowLyricsStatus(displayStatus);
         UpdateLyricsOffsetLabel();
         UpdateLyricsControls();
         UpdatePosition();

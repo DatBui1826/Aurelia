@@ -31,12 +31,15 @@ public sealed class KaraokeLinePanel : Panel
     public static readonly DependencyProperty WordFontSizeProperty = DependencyProperty.Register(
         nameof(WordFontSize), typeof(double), typeof(KaraokeLinePanel), new PropertyMetadata(32.0, OnVisualPropertyChanged));
 
-    private sealed class WordSlot(TextBlock block, TranslateTransform transform, TimeSpan start, TimeSpan end)
+    private sealed class WordSlot(TextBlock block, TranslateTransform transform, TimeSpan start, TimeSpan end,
+        bool trailingSpace, bool lineBreakAfter)
     {
         public TextBlock Block { get; } = block;
         public TranslateTransform Transform { get; } = transform;
         public TimeSpan Start { get; } = start;
         public TimeSpan End { get; } = end;
+        public bool TrailingSpace { get; } = trailingSpace;
+        public bool LineBreakAfter { get; } = lineBreakAfter;
         public LinearGradientBrush? SweepBrush;
         public GradientStop? StopTrail;
         public GradientStop? StopCrest;
@@ -181,6 +184,22 @@ public sealed class KaraokeLinePanel : Panel
                 cursor = text.Length;
             }
 
+            bool trailingSpace = false;
+            bool lineBreakAfter = false;
+            if (i + 1 < words.Count)
+            {
+                int nextStart = words[i + 1].Index;
+                for (int k = cursor; k < nextStart && k < text.Length; k++)
+                {
+                    if (text[k] == '\n') lineBreakAfter = true;
+                    if (char.IsWhiteSpace(text[k])) trailingSpace = true;
+                }
+                if (!trailingSpace && cursor > 0 && cursor < text.Length && char.IsWhiteSpace(text[cursor - 1]))
+                {
+                    trailingSpace = true;
+                }
+            }
+
             TimeSpan endTime = w.End ?? (i + 1 < words.Count
                 ? words[i + 1].Start
                 : w.Start + TimeSpan.FromMilliseconds(450));
@@ -199,7 +218,7 @@ public sealed class KaraokeLinePanel : Panel
                 IsTextSelectionEnabled = false
             };
             Children.Add(block);
-            built.Add(new WordSlot(block, transform, w.Start, endTime));
+            built.Add(new WordSlot(block, transform, w.Start, endTime, trailingSpace, lineBreakAfter));
         }
 
         _slots = built.ToArray();
@@ -321,25 +340,34 @@ public sealed class KaraokeLinePanel : Panel
         double lineHeight = 0;
         double maxLineWidth = 0;
 
-        foreach (UIElement child in Children)
+        for (int i = 0; i < Children.Count; i++)
         {
+            UIElement child = Children[i];
             child.Measure(new Size(maxWidth, double.PositiveInfinity));
             Size desired = child.DesiredSize;
             if (x > 0 && x + desired.Width > maxWidth)
             {
-                maxLineWidth = Math.Max(maxLineWidth, x - WordSpacing);
+                maxLineWidth = Math.Max(maxLineWidth, x);
                 x = 0;
                 y += lineHeight + LineSpacing;
                 lineHeight = 0;
             }
 
-            x += desired.Width + WordSpacing;
+            double gap = i < _slots.Length ? (_slots[i].TrailingSpace ? WordSpacing : 0.0) : WordSpacing;
+            bool forceBreak = i < _slots.Length && _slots[i].LineBreakAfter;
+            x += desired.Width;
+            maxLineWidth = Math.Max(maxLineWidth, x);
             lineHeight = Math.Max(lineHeight, desired.Height);
-        }
-
-        if (x > 0)
-        {
-            maxLineWidth = Math.Max(maxLineWidth, x - WordSpacing);
+            if (forceBreak)
+            {
+                x = 0;
+                y += lineHeight + LineSpacing;
+                lineHeight = 0;
+            }
+            else
+            {
+                x += gap;
+            }
         }
 
         return new Size(Math.Min(maxWidth, maxLineWidth), y + lineHeight);
@@ -352,8 +380,9 @@ public sealed class KaraokeLinePanel : Panel
         double y = 0;
         double lineHeight = 0;
 
-        foreach (UIElement child in Children)
+        for (int i = 0; i < Children.Count; i++)
         {
+            UIElement child = Children[i];
             Size desired = child.DesiredSize;
             if (x > 0 && x + desired.Width > maxWidth)
             {
@@ -363,8 +392,20 @@ public sealed class KaraokeLinePanel : Panel
             }
 
             child.Arrange(new Rect(x, y, desired.Width, desired.Height));
-            x += desired.Width + WordSpacing;
+            double gap = i < _slots.Length ? (_slots[i].TrailingSpace ? WordSpacing : 0.0) : WordSpacing;
+            bool forceBreak = i < _slots.Length && _slots[i].LineBreakAfter;
+            x += desired.Width;
             lineHeight = Math.Max(lineHeight, desired.Height);
+            if (forceBreak)
+            {
+                x = 0;
+                y += lineHeight + LineSpacing;
+                lineHeight = 0;
+            }
+            else
+            {
+                x += gap;
+            }
         }
 
         return finalSize;
