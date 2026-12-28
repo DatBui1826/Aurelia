@@ -64,6 +64,7 @@ public sealed partial class MainWindow
         SideLyrics.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
         NowLyricsPanel.Visibility = side || NowTabs.SelectedItem == NowLyricsTab ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(PlayerLyricsShortcut, side ? "Đóng khung lời" : "Xem lời bài hát");
+        UpdateRightQueueVisibility();
         UpdateLyricsRenderSubscription();
         QueueLyricsFollow();
     }
@@ -201,7 +202,9 @@ public sealed partial class MainWindow
 
     private void UpdateNowQueue()
     {
-        if (NowPlayingSection.Visibility != Visibility.Visible || NowTabs.SelectedItem != NowQueueTab)
+        bool nowQueueVisible = NowPlayingSection.Visibility == Visibility.Visible && NowTabs.SelectedItem == NowQueueTab;
+        bool rightQueueVisible = RightQueuePane?.Visibility == Visibility.Visible;
+        if (!nowQueueVisible && !rightQueueVisible)
         {
             return;
         }
@@ -215,9 +218,11 @@ public sealed partial class MainWindow
         }
         _nowShownQueue = shown;
         _nowShownQueueCount = count;
-        NowQueueItems.ItemsSource = local is not null
+        var upcoming = local is not null
             ? local.GetUpcoming().Select((t, i) => new QueueRowItem(i, t.DisplayTitle, t.DisplayCredits, t)).ToArray()
             : drive?.GetUpcoming().Select((t, i) => new QueueRowItem(i, t.Name, "Google Drive", null)).ToArray();
+
+        NowQueueItems.ItemsSource = upcoming;
         string? name = local?.Name ?? drive?.PlaylistName;
         NowQueuePlaylistName.Text = name ?? "";
         NowQueuePlaylistName.Visibility = name is null ? Visibility.Collapsed : Visibility.Visible;
@@ -226,6 +231,14 @@ public sealed partial class MainWindow
             "Chưa có bài tiếp theo. Chọn một bài trong thư viện để tạo hàng đợi.";
         NowQueueItems.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NowQueueEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (RightQueueItems is not null && RightQueueCount is not null && RightQueueEmpty is not null)
+        {
+            RightQueueItems.ItemsSource = upcoming;
+            RightQueueCount.Text = count.ToString();
+            RightQueueItems.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            RightQueueEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private async void QueueItemClicked(object sender, RoutedEventArgs args)

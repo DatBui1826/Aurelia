@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Aurelia.App.Drive;
@@ -10,6 +11,45 @@ using Windows.Storage.Streams;
 using Windows.System;
 
 namespace Aurelia.App;
+
+internal sealed class LocalSongRow : INotifyPropertyChanged
+{
+    private bool _isFavorite;
+    private Brush _favoriteBrush;
+
+    public LocalSongRow(LocalFolderTrack track, int index, bool isFavorite, Brush heartBrush, Brush mutedBrush)
+    {
+        Track = track;
+        RowNumber = (index + 1).ToString("D2");
+        _isFavorite = isFavorite;
+        _favoriteBrush = isFavorite ? heartBrush : mutedBrush;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public LocalFolderTrack Track { get; }
+    public string RowNumber { get; }
+    public string Path => Track.Path;
+    public string RelativePath => Track.RelativePath;
+    public string DisplayTitle => Track.DisplayTitle;
+    public string DisplayCredits => Track.DisplayCredits;
+    public string DisplayQuality => Track.DisplayQuality;
+    public string DisplayDuration => Track.DisplayDuration;
+    public string FavoriteGlyph => _isFavorite ? "\uEB52" : "\uEB51";
+    public Brush FavoriteBrush => _favoriteBrush;
+    public string FavoriteTooltip => _isFavorite ? "Bỏ khỏi Đã thích" : "Thích bài hát";
+
+    public void SetFavorite(bool isFavorite, Brush heartBrush, Brush mutedBrush)
+    {
+        var nextBrush = isFavorite ? heartBrush : mutedBrush;
+        if (_isFavorite == isFavorite && ReferenceEquals(_favoriteBrush, nextBrush)) return;
+        _isFavorite = isFavorite;
+        _favoriteBrush = nextBrush;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteGlyph)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteBrush)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteTooltip)));
+    }
+}
 
 public sealed partial class MainWindow
 {
@@ -53,6 +93,136 @@ public sealed partial class MainWindow
         {
             _updatingSubfolderFilter = false;
         }
+        RebuildSubfolderPills(options);
+    }
+
+    private void RebuildSubfolderPills(IReadOnlyList<LocalSubfolderOption> options)
+    {
+        if (SubfolderPillsPanel is null || SubfolderPillsBorder is null) return;
+        SubfolderPillsPanel.Children.Clear();
+        if (options.Count <= 1)
+        {
+            SubfolderPillsBorder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        foreach (var opt in options)
+        {
+            string label = opt.SubfolderKey is null ? "Tất cả" : opt.Label;
+            var pill = new Button
+            {
+                Content = label,
+                Tag = opt,
+                Height = 26,
+                Padding = new Thickness(10, 0, 10, 0),
+                CornerRadius = new CornerRadius(7),
+                FontSize = 12,
+                BorderThickness = new Thickness(0)
+            };
+            pill.Click += (_, _) =>
+            {
+                if (LibraryFilterBox is not null) LibraryFilterBox.SelectedItem = opt;
+                UpdateSubfolderPillStyles();
+            };
+            SubfolderPillsPanel.Children.Add(pill);
+        }
+        UpdateSubfolderPillStyles();
+        SubfolderPillsBorder.Visibility = Shell.ActualWidth >= 860 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateSubfolderPillStyles()
+    {
+        if (SubfolderPillsPanel is null) return;
+        string? selectedKey = (LibraryFilterBox?.SelectedItem as LocalSubfolderOption)?.SubfolderKey;
+        var activeBg = GetThemeBrush("AureliaAccentBrush");
+        var activeFg = GetThemeBrush("AureliaOnAccentBrush");
+        var idleBg = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        var idleFg = GetThemeBrush("AureliaMutedBrush");
+
+        foreach (Button pill in SubfolderPillsPanel.Children.OfType<Button>())
+        {
+            bool active = pill.Tag is LocalSubfolderOption opt &&
+                string.Equals(opt.SubfolderKey, selectedKey, StringComparison.OrdinalIgnoreCase);
+            pill.Background = active ? activeBg : idleBg;
+            pill.Foreground = active ? activeFg : idleFg;
+            pill.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        }
+    }
+
+    private void LibraryViewPillClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string tag } || LibraryTabs is null) return;
+        LibraryTabs.SelectedItem = tag switch
+        {
+            "artists" => LibraryArtists,
+            "songs" => LibrarySongs,
+            "favorites" => LibraryFavorites,
+            _ => LibraryAlbums
+        };
+    }
+
+    private void UpdateLibraryViewPillStyles()
+    {
+        if (TabAlbumsPill is null || LibraryTabs is null) return;
+        var activeBg = GetThemeBrush("AureliaTextBrush");
+        var activeFg = GetThemeBrush("AureliaOnAccentBrush");
+        var idleBg = GetThemeBrush("AureliaSurfaceBrush");
+        var idleFg = GetThemeBrush("AureliaTextBrush");
+        var idleBorder = GetThemeBrush("AureliaBorderBrush");
+
+        (Button Pill, SelectorBarItem Tab)[] pairs =
+        [
+            (TabAlbumsPill, LibraryAlbums),
+            (TabArtistsPill, LibraryArtists),
+            (TabSongsPill, LibrarySongs),
+            (TabFavoritesPill, LibraryFavorites)
+        ];
+        foreach (var (pill, tab) in pairs)
+        {
+            bool active = ReferenceEquals(LibraryTabs.SelectedItem, tab);
+            pill.Background = active ? activeBg : idleBg;
+            pill.Foreground = active ? activeFg : idleFg;
+            pill.BorderBrush = active ? activeBg : idleBorder;
+            pill.BorderThickness = new Thickness(1);
+            pill.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        }
+    }
+
+    private async void ShufflePlayLibraryClicked(object sender, RoutedEventArgs args)
+    {
+        if (_busy || _closing || _localFolderTracks.Length == 0) return;
+        var shuffled = _localFolderTracks.ToArray();
+        Random.Shared.Shuffle(shuffled);
+        _shufflePlayback = true;
+        await PlayLocalFolderTrackAsync(new LocalFolderQueue(_localFolderName, shuffled, 0));
+    }
+
+    private void SyncAllLocalSongRowFavorites()
+    {
+        if (LocalFolderFiles?.ItemsSource is not LocalSongRow[] rows) return;
+        var heartBrush = GetThemeBrush("AureliaHeartBrush");
+        var mutedBrush = GetThemeBrush("AureliaMutedBrush");
+        foreach (var row in rows)
+        {
+            string key = "local:" + row.Path.ToUpperInvariant();
+            row.SetFavorite(_favorites?.Contains(key) == true, heartBrush, mutedBrush);
+        }
+    }
+
+    private void SyncLocalSongRowFavorite(string key, bool liked)
+    {
+        if (LocalFolderFiles?.ItemsSource is not LocalSongRow[] rows) return;
+        if (!key.StartsWith("local:", StringComparison.Ordinal)) return;
+        string targetPath = key["local:".Length..];
+        var heartBrush = GetThemeBrush("AureliaHeartBrush");
+        var mutedBrush = GetThemeBrush("AureliaMutedBrush");
+        foreach (var row in rows)
+        {
+            if (string.Equals(row.Path, targetPath, StringComparison.OrdinalIgnoreCase))
+            {
+                row.SetFavorite(liked, heartBrush, mutedBrush);
+            }
+        }
     }
 
     private void LibraryTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -62,6 +232,8 @@ public sealed partial class MainWindow
             return;
         }
         ClearLibraryDetail();
+        UpdateLibraryViewPillStyles();
+        UpdateActiveNavSection(LibrarySection);
         RenderUnifiedLibrary();
     }
 
@@ -167,6 +339,7 @@ public sealed partial class MainWindow
         bool favorites = LibraryTabs.SelectedItem == LibraryFavorites;
         bool songsTab = LibraryTabs.SelectedItem == LibrarySongs;
         bool showSongs = _localAlbumPage is not null || songsTab;
+        bool artists = !favorites && !showSongs && _localArtistPage is null && LibraryTabs.SelectedItem == LibraryArtists;
 
         LocalLibrarySort sort = (LibrarySortBox?.SelectedIndex ?? 0) switch
         {
@@ -178,6 +351,8 @@ public sealed partial class MainWindow
         };
         string? selectedSubfolder = (LibraryFilterBox?.SelectedItem as LocalSubfolderOption)?.SubfolderKey;
         string query = DriveSearchBox?.Text ?? "";
+        UpdateSubfolderPillStyles();
+        UpdateLibraryViewPillStyles();
 
         var rows = LocalLibraryFilter.Apply(
             _localFolderTracks,
@@ -188,19 +363,26 @@ public sealed partial class MainWindow
             artistKey: _localAlbumPage is null ? _localArtistPage?.ArtistKey : null,
             subfolder: selectedSubfolder);
 
+        var detail = _localAlbumPage ?? _localArtistPage;
+        LibraryHeroBanner.Visibility = !favorites && detail is null && string.IsNullOrWhiteSpace(query)
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (ShufflePlayLibraryButton is not null) ShufflePlayLibraryButton.IsEnabled = _localFolderTracks.Length > 0;
+
         DriveTracks.Visibility = Visibility.Collapsed;
         FavoritesPanel.Visibility = favorites ? Visibility.Visible : Visibility.Collapsed;
-        LibraryCards.Visibility = !favorites && !showSongs ? Visibility.Visible : Visibility.Collapsed;
+        LibraryCards.Visibility = !favorites && !showSongs && !artists ? Visibility.Visible : Visibility.Collapsed;
+        ArtistCards.Visibility = artists ? Visibility.Visible : Visibility.Collapsed;
         LocalFolderFiles.Visibility = !favorites && showSongs ? Visibility.Visible : Visibility.Collapsed;
         LibraryHeader.Visibility = favorites ? Visibility.Collapsed : Visibility.Visible;
         if (DriveSearchBox is not null) DriveSearchBox.IsEnabled = _localFolderTracks.Length > 0;
         if (favorites)
         {
+            LibraryCount.Text = $"{_favorites?.Count ?? 0} bài đã thích";
+            LibraryCount.Visibility = Visibility.Visible;
             RefreshFavoritesView();
             return;
         }
 
-        var detail = _localAlbumPage ?? _localArtistPage;
         LibraryDetail.Visibility = detail is null ? Visibility.Collapsed : Visibility.Visible;
         LibraryDetailTitle.Text = detail?.Title ?? "";
         LibraryDetailArt.Visibility = _localAlbumPage is null ? Visibility.Collapsed : Visibility.Visible;
@@ -211,16 +393,28 @@ public sealed partial class MainWindow
         int count;
         if (!showSongs)
         {
-            bool artists = _localArtistPage is null && LibraryTabs.SelectedItem == LibraryArtists;
             var cards = artists ? LocalLibraryFilter.GroupArtists(rows, sort) : LocalLibraryFilter.GroupAlbums(rows, sort);
-            LibraryCards.ItemsSource = cards;
+            if (artists) ArtistCards.ItemsSource = cards;
+            else LibraryCards.ItemsSource = cards;
             count = cards.Length;
             LibraryCount.Text = $"{count} {(artists ? "nghệ sĩ" : "album")} · {rows.Length} bài hát";
         }
         else
         {
-            LocalFolderFiles.ItemsSource = rows;
-            count = rows.Length;
+            var heartBrush = GetThemeBrush("AureliaHeartBrush");
+            var mutedBrush = GetThemeBrush("AureliaMutedBrush");
+            var songRows = rows.Select((track, i) =>
+            {
+                bool liked = _favorites?.Contains("local:" + track.Path.ToUpperInvariant()) == true;
+                return new LocalSongRow(track, i, liked, heartBrush, mutedBrush);
+            }).ToArray();
+            LocalFolderFiles.ItemsSource = songRows;
+            if (_openedLyricsTrack is { } activeLocal)
+            {
+                var activeRow = songRows.FirstOrDefault(r => string.Equals(r.Path, activeLocal.AudioPath, StringComparison.OrdinalIgnoreCase));
+                if (activeRow is not null) LocalFolderFiles.SelectedItem = activeRow;
+            }
+            count = songRows.Length;
             LibraryCount.Text = $"{count} bài hát";
         }
 
@@ -492,7 +686,17 @@ public sealed partial class MainWindow
         if (LibraryCards.ItemsPanelRoot is ItemsWrapGrid panel)
         {
             double width = Math.Max(0, args.NewSize.Width - LibraryCards.Padding.Left - LibraryCards.Padding.Right - 8);
-            int columns = Math.Max(2, (int)(width / 166));
+            int columns = Math.Max(2, (int)(width / 172));
+            panel.ItemWidth = Math.Floor(width / columns);
+        }
+    }
+
+    private void ArtistCardsSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (ArtistCards.ItemsPanelRoot is ItemsWrapGrid panel)
+        {
+            double width = Math.Max(0, args.NewSize.Width - ArtistCards.Padding.Left - ArtistCards.Padding.Right - 8);
+            int columns = Math.Max(2, (int)(width / 158));
             panel.ItemWidth = Math.Floor(width / columns);
         }
     }

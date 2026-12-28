@@ -31,6 +31,7 @@ public sealed partial class MainWindow
         if (!_closing)
         {
             UpdateFavoriteButton();
+            SyncAllLocalSongRowFavorites();
             RefreshFavoritesView();
         }
     }
@@ -42,6 +43,7 @@ public sealed partial class MainWindow
         PlayerFavorite.IsEnabled = !_savingFavorite && key is not null && _favorites is not null;
         PlayerFavorite.IsChecked = favorite;
         FavoriteIcon.Glyph = favorite ? "\uEB52" : "\uEB51";
+        FavoriteIcon.Foreground = GetThemeBrush(favorite ? "AureliaHeartBrush" : "AureliaMutedBrush");
     }
 
     private async void FavoriteClicked(object sender, RoutedEventArgs args)
@@ -77,6 +79,7 @@ public sealed partial class MainWindow
             if (!_closing)
             {
                 UpdateFavoriteButton();
+                SyncLocalSongRowFavorite(key, _favorites?.Contains(key) == true);
                 RefreshFavoritesView();
             }
         }
@@ -90,6 +93,9 @@ public sealed partial class MainWindow
             FavoritesList.ItemsSource = Array.Empty<FavoriteListItem>();
             FavoritesEmpty.Visibility = Visibility.Visible;
             FavoritesStatus.Text = "0 bài hát yêu thích";
+            if (SidebarFavCount is not null) SidebarFavCount.Text = "0";
+            if (SidebarFavBadge is not null) SidebarFavBadge.Visibility = Visibility.Collapsed;
+            if (PlayAllFavoritesButton is not null) PlayAllFavoritesButton.IsEnabled = false;
             return;
         }
 
@@ -131,6 +137,27 @@ public sealed partial class MainWindow
         FavoritesList.ItemsSource = items;
         FavoritesEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         FavoritesStatus.Text = $"{items.Count} bài hát yêu thích";
+        if (SidebarFavCount is not null) SidebarFavCount.Text = items.Count.ToString();
+        if (SidebarFavBadge is not null)
+        {
+            bool railExpanded = NavFavoritesLabel?.Visibility == Visibility.Visible;
+            SidebarFavBadge.Visibility = railExpanded && items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (PlayAllFavoritesButton is not null)
+        {
+            PlayAllFavoritesButton.IsEnabled = items.Any(i => i.LocalTrack is not null || (i.DirectLocalPath is { } p && File.Exists(p)));
+        }
+    }
+
+    private async void PlayAllFavoritesClicked(object sender, RoutedEventArgs args)
+    {
+        if (_busy || _closing || FavoritesList.ItemsSource is not IEnumerable<FavoriteListItem> items) return;
+        var tracks = items.Select(i => i.LocalTrack ?? (i.DirectLocalPath is { } p && File.Exists(p)
+                ? new LocalFolderTrack(p, Path.GetFileName(p)) : null))
+            .OfType<LocalFolderTrack>()
+            .ToArray();
+        if (tracks.Length == 0) return;
+        await PlayLocalFolderTrackAsync(new LocalFolderQueue("Đã thích", tracks, 0));
     }
 
     private async void FavoriteItemClicked(object sender, ItemClickEventArgs args)

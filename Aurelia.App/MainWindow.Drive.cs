@@ -602,6 +602,7 @@ public sealed partial class MainWindow
         CancelDriveButton.Visibility = _driveCancellation is not null && (!_busy || _refreshingFoldersOnStartup)
             ? Visibility.Visible : Visibility.Collapsed;
         LibraryCards.IsItemClickEnabled = ready;
+        if (ArtistCards is not null) ArtistCards.IsItemClickEnabled = ready;
     }
 
     private async void DriveSelectionChanged(object sender, SelectionChangedEventArgs args)

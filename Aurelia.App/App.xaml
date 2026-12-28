@@ -35,6 +35,8 @@
                     <SolidColorBrush x:Key="AureliaAccentHoverBrush" Color="#5F3612" />
                     <SolidColorBrush x:Key="AureliaOnAccentBrush" Color="#FFFAF3" />
                     <SolidColorBrush x:Key="AureliaBorderBrush" Color="#4870616D" />
+                    <SolidColorBrush x:Key="AureliaHeartBrush" Color="#D1345B" />
+                    <SolidColorBrush x:Key="AureliaQueueBrush" Color="#D8EFE9E6" />
                     <StaticResource x:Key="AccentButtonBackground" ResourceKey="AureliaAccentBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AureliaAccentHoverBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AureliaAccentBrush" />
@@ -65,20 +67,22 @@
                     <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="AureliaSliderTrackBrush" />
                     <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="AureliaSliderTrackBrush" />
                     <SolidColorBrush x:Key="AureliaBackgroundBrush" Color="#AD140F1C" />
-                    <SolidColorBrush x:Key="AureliaRailBrush" Color="#B81D1527" />
-                    <SolidColorBrush x:Key="AureliaSurfaceBrush" Color="#9E2D223A" />
-                    <SolidColorBrush x:Key="AureliaGlassPillBrush" Color="#26FFF5EE" />
-                    <SolidColorBrush x:Key="AureliaNavActiveBrush" Color="#B8362946" />
+                    <SolidColorBrush x:Key="AureliaRailBrush" Color="#B81B1426" />
+                    <SolidColorBrush x:Key="AureliaSurfaceBrush" Color="#8E2A2038" />
+                    <SolidColorBrush x:Key="AureliaGlassPillBrush" Color="#1EFFF5EE" />
+                    <SolidColorBrush x:Key="AureliaNavActiveBrush" Color="#B8352846" />
                     <SolidColorBrush x:Key="AureliaImmersiveVeilBrush" Color="#A6140F1C" />
                     <SolidColorBrush x:Key="AureliaTextBrush" Color="#FFF5EE" />
                     <StaticResource x:Key="AureliaActiveLyricBrush" ResourceKey="AureliaTextBrush" />
-                    <SolidColorBrush x:Key="AureliaMutedBrush" Color="#D0BFD0" />
+                    <SolidColorBrush x:Key="AureliaMutedBrush" Color="#B8A9C2" />
                     <StaticResource x:Key="AureliaPendingLyricBrush" ResourceKey="AureliaMutedBrush" />
-                    <SolidColorBrush x:Key="AureliaAccentBrush" Color="#F5C78C" />
-                    <StaticResource x:Key="AureliaActiveWordBrush" ResourceKey="AureliaAccentBrush" />
-                    <SolidColorBrush x:Key="AureliaAccentHoverBrush" Color="#FFDAA8" />
-                    <SolidColorBrush x:Key="AureliaOnAccentBrush" Color="#23171F" />
-                    <SolidColorBrush x:Key="AureliaBorderBrush" Color="#3DFFF5EE" />
+                    <SolidColorBrush x:Key="AureliaAccentBrush" Color="#E5884B" />
+                    <SolidColorBrush x:Key="AureliaActiveWordBrush" Color="#F5C78C" />
+                    <SolidColorBrush x:Key="AureliaAccentHoverBrush" Color="#EF975D" />
+                    <SolidColorBrush x:Key="AureliaOnAccentBrush" Color="#1B1210" />
+                    <SolidColorBrush x:Key="AureliaBorderBrush" Color="#24FFF5EE" />
+                    <SolidColorBrush x:Key="AureliaHeartBrush" Color="#FF5C77" />
+                    <SolidColorBrush x:Key="AureliaQueueBrush" Color="#B8140F1E" />
                     <StaticResource x:Key="AccentButtonBackground" ResourceKey="AureliaAccentBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AureliaAccentHoverBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AureliaAccentBrush" />
@@ -123,6 +127,8 @@
                     <SolidColorBrush x:Key="AureliaAccentHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="AureliaOnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="AureliaBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="AureliaHeartBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="AureliaQueueBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <StaticResource x:Key="AccentButtonBackground" ResourceKey="AureliaAccentBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AureliaAccentHoverBrush" />
                     <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AureliaAccentBrush" />

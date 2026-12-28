@@ -39,6 +39,75 @@ public sealed partial class MainWindow
         public string RemoveName => $"Bỏ khỏi playlist · {Title}";
     }
 
+    private async Task PreloadSidebarPlaylistsAsync()
+    {
+        if (_playlistsLoaded || _closing) return;
+        try
+        {
+            var lists = await Task.Run(_localPlaylistStore.ReadAll);
+            if (_closing) return;
+            _localPlaylists = lists;
+            _playlistsLoaded = true;
+            RefreshSidebarPlaylists();
+        }
+        catch
+        {
+        }
+    }
+
+    private void RefreshSidebarPlaylists()
+    {
+        if (SidebarPlaylistsList is null) return;
+        SidebarPlaylistsList.Children.Clear();
+        if (_localPlaylists.Count == 0)
+        {
+            SidebarPlaylistsList.Children.Add(new TextBlock
+            {
+                Text = "Chưa có playlist",
+                FontSize = 11.5,
+                Margin = new Thickness(6, 2, 6, 2),
+                Foreground = GetThemeBrush("AureliaMutedBrush")
+            });
+            return;
+        }
+
+        foreach (var playlist in _localPlaylists)
+        {
+            var grid = new Grid { ColumnSpacing = 8 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = new FontIcon { Glyph = "\uE90B", FontSize = 12, Foreground = GetThemeBrush("AureliaMutedBrush"), VerticalAlignment = VerticalAlignment.Center };
+            var name = new TextBlock { Text = playlist.Name, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var count = new TextBlock { Text = playlist.TrackPaths.Count.ToString(), FontSize = 11, Foreground = GetThemeBrush("AureliaMutedBrush"), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(name, 1);
+            Grid.SetColumn(count, 2);
+            grid.Children.Add(icon);
+            grid.Children.Add(name);
+            grid.Children.Add(count);
+
+            var btn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(8, 5, 8, 5),
+                CornerRadius = new CornerRadius(8),
+                Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+                Content = grid
+            };
+            string playlistId = playlist.Id;
+            btn.Click += (_, _) =>
+            {
+                _openPlaylistId = playlistId;
+                PlaylistTabs.SelectedItem = PersonalPlaylistTab;
+                ShowSection(PlaylistSection);
+                RenderPlaylists();
+            };
+            SidebarPlaylistsList.Children.Add(btn);
+        }
+    }
+
     private async Task OpenPlaylistsAsync()
     {
         RenderPlaylists();
@@ -157,6 +226,7 @@ public sealed partial class MainWindow
             PlaylistSongs.ItemsSource = paths.Select((p, i) =>
                 new PlaylistSong(p, trackByPath.GetValueOrDefault(p), i, paths.Count, !genres)).ToArray();
         }
+        RefreshSidebarPlaylists();
         UpdatePlaylistControls();
     }
 
@@ -329,7 +399,7 @@ public sealed partial class MainWindow
 
     private async void AddLocalTrackToPlaylistClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is MenuFlyoutItem { Tag: LocalFolderTrack track })
+        if (ExtractLocalTrack((sender as FrameworkElement)?.Tag) is { } track)
         {
             await ShowQuickAddToPlaylistDialogAsync(track.Path, track.DisplayTitle);
         }

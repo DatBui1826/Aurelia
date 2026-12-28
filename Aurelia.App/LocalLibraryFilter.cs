@@ -21,6 +21,7 @@ internal sealed record LocalLibraryCard(
 {
     public string Label => $"{Title} · {Subtitle}";
     public LocalFolderTrack? CoverTrack => Rows.Count > 0 ? Rows[0] : null;
+    public string CoverQuality => CoverTrack?.DisplayQuality ?? "";
 }
 
 internal static class LocalLibraryFilter

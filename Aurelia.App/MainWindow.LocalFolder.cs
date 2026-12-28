@@ -23,10 +23,16 @@ public sealed partial class MainWindow
         public string Name { get; } = name;
     }
 
+    private static LocalFolderTrack? ExtractLocalTrack(object? obj) => obj switch
+    {
+        LocalSongRow row => row.Track,
+        LocalFolderTrack track => track,
+        _ => null
+    };
+
     private async void ChooseLocalFolderClicked(object sender, RoutedEventArgs args) => await LoadLocalFolderAsync(choose: true, append: false);
     private async void AddLocalFolderClicked(object sender, RoutedEventArgs args)
     {
-        SourcesFlyout.Hide();
         ShowSection(LibrarySection);
         await LoadLocalFolderAsync(choose: true, append: true);
     }
@@ -190,6 +196,7 @@ public sealed partial class MainWindow
         object? expectedContext = args is not null ? args.NewValue : image.DataContext;
         string? audioPath = expectedContext switch
         {
+            LocalSongRow row => row.Path,
             LocalFolderTrack localTrack => localTrack.Path,
             LocalLibraryCard card => card.CoverTrack?.Path,
             PlaylistSong song => song.Track?.Path ?? (File.Exists(song.Path) ? song.Path : null),
@@ -352,13 +359,15 @@ public sealed partial class MainWindow
     private void ShowLocalFolderPath(string path)
     {
         LocalFolderPath.Text = path;
-        LocalFolderPath.Visibility = Visibility.Visible;
+        LocalFolderPath.Visibility = Visibility.Collapsed;
     }
 
     private async void LocalFolderTrackClicked(object sender, ItemClickEventArgs args)
     {
-        if (args.ClickedItem is not LocalFolderTrack track) return;
-        var list = LocalFolderFiles.ItemsSource as LocalFolderTrack[] ?? _localFolderTracks;
+        if (ExtractLocalTrack(args.ClickedItem) is not { } track) return;
+        var list = LocalFolderFiles.ItemsSource is LocalSongRow[] rows
+            ? rows.Select(r => r.Track).ToArray()
+            : _localFolderTracks;
         int index = Array.IndexOf(list, track);
         if (index < 0)
         {
@@ -385,13 +394,21 @@ public sealed partial class MainWindow
             queue.SetShuffle(_shufflePlayback);
             _localQueue = queue;
             RememberLocalTrack(track.Path);
-            if (!_closing) LocalFolderFiles.SelectedItem = track;
+            if (!_closing)
+            {
+                RefreshPlayerQueue();
+                if (LocalFolderFiles.ItemsSource is LocalSongRow[] visibleRows)
+                {
+                    var match = visibleRows.FirstOrDefault(r => string.Equals(r.Path, track.Path, StringComparison.OrdinalIgnoreCase));
+                    if (match is not null) LocalFolderFiles.SelectedItem = match;
+                }
+            }
         });
     }
 
     private void PlayNextLocalTrackClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is not MenuFlyoutItem { Tag: LocalFolderTrack track }) return;
+        if (ExtractLocalTrack((sender as FrameworkElement)?.Tag) is not { } track) return;
         if (_localQueue is null)
         {
             _localQueue = new LocalFolderQueue(_localFolderName, [track], 0);
@@ -406,7 +423,7 @@ public sealed partial class MainWindow
 
     private void AddToQueueLocalTrackClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is not MenuFlyoutItem { Tag: LocalFolderTrack track }) return;
+        if (ExtractLocalTrack((sender as FrameworkElement)?.Tag) is not { } track) return;
         if (_localQueue is null)
         {
             _localQueue = new LocalFolderQueue(_localFolderName, [track], 0);
@@ -421,7 +438,7 @@ public sealed partial class MainWindow
 
     private void OpenTrackFolderClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is MenuFlyoutItem { Tag: LocalFolderTrack track } && File.Exists(track.Path))
+        if (ExtractLocalTrack((sender as FrameworkElement)?.Tag) is { } track && File.Exists(track.Path))
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{track.Path}\"") { UseShellExecute = true });
         }
@@ -429,7 +446,7 @@ public sealed partial class MainWindow
 
     private async void LocalTrackFavoriteClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is Button { Tag: LocalFolderTrack track } && _favorites is not null)
+        if (ExtractLocalTrack((sender as FrameworkElement)?.Tag) is { } track && _favorites is not null)
         {
             string key = "local:" + track.Path.ToUpperInvariant();
             await SetFavoriteStateAsync(key, !_favorites.Contains(key));

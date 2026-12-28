@@ -13,14 +13,7 @@ public sealed partial class MainWindow
     private void LoadSessionPreferences()
     {
         _sessionState = SessionStateStore.Load(SessionStateFile);
-        var theme = _sessionState.Theme switch
-        {
-            "Light" => ElementTheme.Light,
-            "Dark" => ElementTheme.Dark,
-            _ => ElementTheme.Default
-        };
-        ApplyTheme(theme);
-        SyncThemeMenuSelection(theme);
+        ApplyTheme(ElementTheme.Dark);
         _shufflePlayback = _sessionState.Shuffle;
         _repeatTrack = _sessionState.Repeat;
         _showRemainingTime = _sessionState.ShowRemainingTime;
@@ -30,21 +23,6 @@ public sealed partial class MainWindow
         }
         _replayGainMode = (ReplayGainMode)Math.Clamp(_sessionState.ReplayGainMode, 0, 2);
         SyncReplayGainSelector();
-    }
-
-    private void SyncThemeMenuSelection(ElementTheme theme)
-    {
-        string targetTag = theme switch
-        {
-            ElementTheme.Light => "Light",
-            ElementTheme.Dark => "Dark",
-            _ => ""
-        };
-        if (ThemeMenuFlyout is null) return;
-        foreach (var item in ThemeMenuFlyout.Items.OfType<RadioMenuFlyoutItem>())
-        {
-            item.IsChecked = (item.Tag?.ToString() ?? "") == targetTag;
-        }
     }
 
     private async Task RestoreLastPlaybackSessionAsync()

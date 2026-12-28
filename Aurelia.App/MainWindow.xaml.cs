@@ -28,11 +28,13 @@ public sealed partial class MainWindow : Window
     private DateTimeOffset? _sleepDeadline;
     private bool _sleepAtTrackEnd;
     private Exception? _lastPlaybackError;
+    private bool _sidebarCollapsed;
+    private bool _userHidRightQueue;
 
     public MainWindow()
     {
         InitializeComponent();
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1080, 700));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1240, 760));
         ConfigureGlassBackdrop();
         ConfigureTitleBar();
         InitializeSmtc();
@@ -40,6 +42,7 @@ public sealed partial class MainWindow : Window
         LoadSessionPreferences();
         RefreshAudioDeviceList();
         UpdateActiveNavSection(LibrarySection);
+        UpdateLibraryViewPillStyles();
         UpdateSignalPath(null);
         UpdateAudioEqPreview();
         UpdateOutputModeControls(ready: true);
@@ -58,6 +61,7 @@ public sealed partial class MainWindow : Window
         Shell.Loaded += RestoreLocalFolder;
         _ = InitializeDriveAsync();
         _ = LoadFavoritesAsync();
+        _ = PreloadSidebarPlaylistsAsync();
     }
 
     private void ConfigureTitleBar()
@@ -99,9 +103,14 @@ public sealed partial class MainWindow : Window
     private void UpdateActiveNavSection(FrameworkElement activeSection)
     {
         if (SectionLinks is null) return;
+        bool favActive = ReferenceEquals(activeSection, LibrarySection) && LibraryTabs?.SelectedItem == LibraryFavorites;
         foreach (Button link in SectionLinks.Children.OfType<Button>())
         {
-            bool active = ReferenceEquals(link.Tag, activeSection);
+            bool active = ReferenceEquals(link, NavFavoritesButton)
+                ? favActive
+                : ReferenceEquals(link, NavLibraryButton)
+                    ? ReferenceEquals(activeSection, LibrarySection) && !favActive
+                    : ReferenceEquals(link.Tag, activeSection);
             if (active)
             {
                 link.Background = GetThemeBrush("AureliaNavActiveBrush");
@@ -115,6 +124,51 @@ public sealed partial class MainWindow : Window
                 link.BorderThickness = new Thickness(0);
             }
         }
+    }
+
+    private void ToggleSidebarCollapsedClicked(object sender, RoutedEventArgs args)
+    {
+        _sidebarCollapsed = !_sidebarCollapsed;
+        UpdateResponsiveChrome(Shell.ActualWidth);
+    }
+
+    private void ToggleRightQueuePaneClicked(object sender, RoutedEventArgs args)
+    {
+        if (NowPlayingSection.Visibility == Visibility.Visible)
+        {
+            NowTabs.SelectedItem = NowTabs.SelectedItem == NowQueueTab ? NowLyricsTab : NowQueueTab;
+            return;
+        }
+        if (SideLyrics.Visibility == Visibility.Visible)
+        {
+            _showSideLyrics = false;
+            _userHidRightQueue = false;
+            UpdateLyricsPlacement();
+            return;
+        }
+        _userHidRightQueue = RightQueuePane.Visibility == Visibility.Visible;
+        UpdateRightQueueVisibility();
+    }
+
+    private void NavFavoritesClicked(object sender, RoutedEventArgs args)
+    {
+        ShowSection(LibrarySection);
+        LibraryTabs.SelectedItem = LibraryFavorites;
+        UpdateActiveNavSection(LibrarySection);
+    }
+
+    private void UpdateRightQueueVisibility()
+    {
+        if (RightQueuePane is null || Shell is null) return;
+        bool nowPlaying = NowPlayingSection.Visibility == Visibility.Visible;
+        bool canShow = !nowPlaying && SideLyrics.Visibility != Visibility.Visible &&
+            !_userHidRightQueue && Shell.ActualWidth >= 1060;
+        RightQueuePane.Visibility = canShow ? Visibility.Visible : Visibility.Collapsed;
+        if (ToggleQueuePaneButton is not null)
+        {
+            ToggleQueuePaneButton.Background = canShow ? GetThemeBrush("AureliaNavActiveBrush") : null;
+        }
+        if (canShow) UpdateNowQueue();
     }
 
     private void ToggleMiniPlayerClicked(object sender, RoutedEventArgs args)
@@ -232,6 +286,10 @@ public sealed partial class MainWindow : Window
                 args.Handled = true;
                 FavoriteClicked(PlayerFavorite, new RoutedEventArgs());
                 break;
+            case (Windows.System.VirtualKey)191: // '/'
+                args.Handled = true;
+                FocusLibrarySearch();
+                break;
         }
     }
 
@@ -313,29 +371,50 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        double width = args.NewSize.Width;
+        UpdateResponsiveChrome(args.NewSize.Width);
+    }
+
+    private void UpdateResponsiveChrome(double width)
+    {
+        if (width <= 0 || ShellHeader is null) return;
         bool wide = width >= 720;
         bool compact = width <= 470;
         bool stackedPlayer = !wide && !compact;
-        Grid.SetRow(GlobalSearch, wide ? 0 : 1);
-        Grid.SetColumn(GlobalSearch, wide ? 1 : 0);
-        Grid.SetColumnSpan(GlobalSearch, wide ? 1 : 4);
-        ShellHeader.RowSpacing = wide ? 0 : 7;
-        ShellHeader.ColumnSpacing = compact ? 5 : 8;
-        ShellHeader.Padding = compact ? new Thickness(10, 8, 146, 8) : new Thickness(16, 10, 152, 10);
-        SidebarOutputCard.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetColumnSpan(NavigationRail, wide ? 1 : 2);
+        bool railCollapsed = wide && (_sidebarCollapsed || width < 900);
+
+        ShellHeader.ColumnSpacing = compact ? 5 : 10;
+        ShellHeader.Padding = compact ? new Thickness(10, 8, 146, 8) : new Thickness(14, 8, 152, 8);
+        BrandTitle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        SubfolderPillsBorder.Visibility = SubfolderPillsPanel.Children.Count > 1 && width >= 860
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        NavigationRail.Width = wide ? (railCollapsed ? 64 : 232) : double.NaN;
+        Grid.SetColumnSpan(NavigationRail, wide ? 1 : 3);
         Grid.SetRowSpan(NavigationRail, wide ? 2 : 1);
         SectionLinks.Orientation = wide ? Orientation.Vertical : Orientation.Horizontal;
-        SectionLinks.Spacing = compact ? 2 : 4;
-        SectionLinks.Padding = width < 520 ? new Thickness(4, 6, 4, 6) : new Thickness(10, 6, 10, 6);
+        SectionLinks.Spacing = compact ? 2 : 3;
+        SectionLinks.Padding = railCollapsed ? new Thickness(8, 10, 8, 8)
+            : width < 520 ? new Thickness(4, 6, 4, 6) : new Thickness(10, 10, 10, 8);
+        Visibility navLabelVis = railCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        NavLibraryLabel.Visibility = navLabelVis;
+        NavFavoritesLabel.Visibility = navLabelVis;
+        NavPlaylistLabel.Visibility = navLabelVis;
+        NavAudioLabel.Visibility = navLabelVis;
+        NavNowPlayingLabel.Visibility = navLabelVis;
+        SidebarFavBadge.Visibility = !railCollapsed && (_favorites?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SidebarPlaylistsSection.Visibility = wide && !railCollapsed ? Visibility.Visible : Visibility.Collapsed;
+        SidebarOutputCard.Visibility = wide && !railCollapsed ? Visibility.Visible : Visibility.Collapsed;
+
         foreach (Button link in SectionLinks.Children.OfType<Button>())
         {
-            link.Padding = compact ? new Thickness(4, 4, 4, 4) :
-                width < 520 ? new Thickness(6, 4, 6, 4) : new Thickness(12, 5, 12, 5);
+            link.HorizontalContentAlignment = railCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            link.Padding = railCollapsed ? new Thickness(0, 8, 0, 8)
+                : compact ? new Thickness(4, 4, 4, 4)
+                : width < 520 ? new Thickness(6, 4, 6, 4) : new Thickness(12, 5, 12, 5);
         }
+
         Grid.SetColumn(SectionContent, wide ? 1 : 0);
-        Grid.SetColumnSpan(SectionContent, wide ? 1 : 2);
+        Grid.SetColumnSpan(SectionContent, wide ? 1 : 3);
         Grid.SetRow(SectionContent, wide ? 0 : 1);
         Grid.SetRowSpan(SectionContent, wide ? 2 : 1);
 
@@ -343,7 +422,7 @@ public sealed partial class MainWindow : Window
         DriveAccountActions.Orientation = actions;
         EqActions.Orientation = actions;
 
-        PlayerBar.ColumnDefinitions[0].Width = wide ? new GridLength(200) : GridLength.Auto;
+        PlayerBar.ColumnDefinitions[0].Width = wide ? new GridLength(220) : GridLength.Auto;
         PlayerBar.ColumnDefinitions[2].Width = GridLength.Auto;
         Grid.SetColumnSpan(PlayerTrack, wide ? 1 : 2);
         Grid.SetRowSpan(PlayerTrack, wide ? 2 : 1);
@@ -436,7 +515,6 @@ public sealed partial class MainWindow : Window
 
     private async void OpenClicked(object sender, RoutedEventArgs args)
     {
-        SourcesFlyout.Hide();
         await RunCommandAsync(async () =>
         {
             var picker = new FileOpenPicker(AppWindow.Id);
@@ -603,9 +681,9 @@ public sealed partial class MainWindow : Window
         _updatingTimeline = false;
         LyricsEmpty.Text = _playingExploreSample is null ? "Mở một bài để xem lời bài hát." : "Bản nghe thử này không có lời.";
         RefreshLyricsTrack(track is null ? null : _openedLyricsTrack);
-        if (_openedLyricsTrack is { } activeLocal && LocalFolderFiles.ItemsSource is LocalFolderTrack[] visibleTracks)
+        if (_openedLyricsTrack is { } activeLocal && LocalFolderFiles.ItemsSource is LocalSongRow[] visibleRows)
         {
-            var match = visibleTracks.FirstOrDefault(t => string.Equals(t.Path, activeLocal.AudioPath, StringComparison.OrdinalIgnoreCase));
+            var match = visibleRows.FirstOrDefault(r => string.Equals(r.Path, activeLocal.AudioPath, StringComparison.OrdinalIgnoreCase));
             if (match is not null) LocalFolderFiles.SelectedItem = match;
         }
         UpdateFavoriteButton();

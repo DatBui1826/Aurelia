@@ -9,7 +9,7 @@ public sealed partial class MainWindow
 {
     private async void EditLocalTrackTagsClicked(object sender, RoutedEventArgs args)
     {
-        if (_busy || _closing || sender is not MenuFlyoutItem { Tag: LocalFolderTrack track } || Content.XamlRoot is not { } root)
+        if (_busy || _closing || ExtractLocalTrack((sender as FrameworkElement)?.Tag) is not { } track || Content.XamlRoot is not { } root)
         {
             return;
         }

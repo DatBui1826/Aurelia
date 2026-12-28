@@ -45,6 +45,7 @@ public sealed class LocalLibraryFilterTests
         var albums = LocalLibraryFilter.GroupAlbums(tracks, LocalLibrarySort.ModifiedNewest);
         Assert.Equal(["Sân Ga", "Đêm Mưa"], albums.Select(a => a.Title).ToArray());
         Assert.Equal(2, albums[0].Rows.Count);
+        Assert.Equal("FLAC", albums[0].CoverQuality);
 
         var searched = LocalLibraryFilter.Apply(tracks, query: "chuyen xe");
         Assert.Single(searched);
