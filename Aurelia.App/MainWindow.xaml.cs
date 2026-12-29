@@ -799,7 +799,13 @@ public sealed partial class MainWindow : Window
         {
             TrackSource.Text = $"{track.Source.Encoding} · {track.Source.BitsPerSample} bit / {track.Source.SampleRate / 1000d:0.###} kHz";
             PlayerSourceMode.Text = $"{track.Source.Encoding} {track.Source.BitsPerSample}/{track.Source.SampleRate / 1000d:0.###}";
-            ToolTipService.SetToolTip(PlayerSourceSignal, $"Bấm để xem chi tiết chất lượng · {TrackSource.Text}");
+            bool isHiRes = TrackFormat.IsHighResolution(track.Source.BitsPerSample, track.Source.SampleRate);
+            bool isCdLossless = !isHiRes && track.Source.QualityBadge == "CD Quality";
+            PlayerHiResIcon.Visibility = isHiRes ? Visibility.Visible : Visibility.Collapsed;
+            PlayerCdIcon.Visibility = isCdLossless ? Visibility.Visible : Visibility.Collapsed;
+            PlayerLossyIcon.Visibility = !isHiRes && !isCdLossless ? Visibility.Visible : Visibility.Collapsed;
+            string tier = isHiRes ? "Hi-Res Audio" : isCdLossless ? "CD Lossless" : track.Source.Encoding;
+            ToolTipService.SetToolTip(PlayerSourceSignal, $"{tier} · {TrackSource.Text} — Bấm để xem chi tiết & FFT");
         }
         UpdatePlayerFormatDisplay(Shell.ActualWidth);
         UpdateSignalPath(track);
@@ -910,9 +916,9 @@ public sealed partial class MainWindow : Window
 
     private void UpdatePlayerFormatDisplay(double width)
     {
-        bool sourceChip = width > 900 && _player.Track is not null;
+        bool sourceChip = width > 560 && _player.Track is not null;
         PlayerSourceSignal.Visibility = sourceChip ? Visibility.Visible : Visibility.Collapsed;
-        TrackSource.Visibility = !sourceChip && width > 470 && _player.Track is not null ? Visibility.Visible : Visibility.Collapsed;
+        TrackSource.Visibility = Visibility.Collapsed;
     }
 
     private void ShowError(Exception exception)

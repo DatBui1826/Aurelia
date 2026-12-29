@@ -291,9 +291,16 @@ public sealed partial class MainWindow
             NowCoverPlaceholder.Visibility = Visibility.Visible;
         }
         NowSource.Text = details is not null ? TrackSource.Text : "";
-        NowSource.Visibility = details is not null ? Visibility.Visible : Visibility.Collapsed;
-        NowQuality.Text = details?.Source.QualityBadge ?? "";
-        NowQualityBadge.Visibility = NowQuality.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        bool isHiRes = details is not null && TrackFormat.IsHighResolution(details.Source.BitsPerSample, details.Source.SampleRate);
+        bool isCdLossless = details is not null && !isHiRes && details.Source.QualityBadge == "CD Quality";
+        NowHiResBadge.Visibility = isHiRes ? Visibility.Visible : Visibility.Collapsed;
+        NowCdBadge.Visibility = isCdLossless ? Visibility.Visible : Visibility.Collapsed;
+        NowQualityButton.Visibility = isHiRes || isCdLossless ? Visibility.Visible : Visibility.Collapsed;
+        if (details is not null)
+        {
+            string tier = isHiRes ? "Hi-Res Audio" : isCdLossless ? "CD Lossless" : details.Source.Encoding;
+            ToolTipService.SetToolTip(NowQualityButton, $"{tier} · {TrackSource.Text} — Bấm để xem chi tiết & FFT");
+        }
         NowOpenButton.Visibility = details is null ? Visibility.Visible : Visibility.Collapsed;
         if (track is not null && !ReferenceEquals(_nowArtworkRequested, track))
         {

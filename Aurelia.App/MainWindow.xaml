@@ -867,12 +867,34 @@
                                 Foreground="{ThemeResource AureliaTextBrush}" AutomationProperties.HeadingLevel="Level2" />
                             <TextBlock x:Name="NowArtist" FontSize="15" TextTrimming="CharacterEllipsis"
                                 Foreground="{ThemeResource AureliaMutedBrush}" Visibility="Collapsed" />
-                            <TextBlock x:Name="NowSource" FontSize="12" TextTrimming="CharacterEllipsis"
-                                Foreground="{ThemeResource AureliaMutedBrush}" Visibility="Collapsed" />
-                            <Border x:Name="NowQualityBadge" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="9,3" CornerRadius="12" BorderThickness="1"
-                                Background="{ThemeResource AureliaGlassPillBrush}" BorderBrush="{ThemeResource AureliaAccentBrush}" Visibility="Collapsed">
-                                <TextBlock x:Name="NowQuality" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AureliaAccentBrush}" />
-                            </Border>
+                            <TextBlock x:Name="NowSource" Visibility="Collapsed" />
+                            <Button x:Name="NowQualityButton" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="0"
+                                Background="Transparent" BorderThickness="0" CornerRadius="7"
+                                Visibility="Collapsed" Click="ShowAudioDetailsClicked"
+                                AutomationProperties.Name="Xem chi tiết chất lượng âm thanh và phổ tần FFT">
+                                <Grid>
+                                    <Border x:Name="NowHiResBadge" Padding="8,3" CornerRadius="7" BorderThickness="1"
+                                        Background="#26D4A04A" BorderBrush="#E6F5C78C" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Path Data="M 1,5 L 1,9 M 4,2.5 L 4,11.5 M 7,1 L 7,13 M 10,3 L 10,11 M 13,5 L 13,9"
+                                                Width="14" Height="14" Stroke="#FFF5C78C" StrokeThickness="1.6"
+                                                StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" />
+                                            <TextBlock Text="HI-RES" FontSize="10.5" FontWeight="Bold" CharacterSpacing="70"
+                                                Foreground="#FFF5C78C" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border x:Name="NowCdBadge" Padding="8,3" CornerRadius="7" BorderThickness="1"
+                                        Background="#1CFFFFFF" BorderBrush="#55FFF5EE" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Path Data="M 1,6 C 3,1.5 6,1.5 8,6 C 10,10.5 13,10.5 15,6 M 1,9.5 C 3,5 6,5 8,9.5 C 10,14 13,14 15,9.5"
+                                                Width="16" Height="14" Stroke="#FFE8EEF5" StrokeThickness="1.5"
+                                                StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" />
+                                            <TextBlock Text="CD LOSSLESS" FontSize="10.5" FontWeight="SemiBold" CharacterSpacing="50"
+                                                Foreground="#FFE8EEF5" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Button>
                         </StackPanel>
                     </Grid>
 
@@ -1127,12 +1149,30 @@
                 </Grid>
                 <StackPanel x:Name="PlayerShortcuts" Grid.Column="3" Orientation="Horizontal" Spacing="4"
                     HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="PlayerSourceSignal" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="7,4"
+                    <Button x:Name="PlayerSourceSignal" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="5,4" CornerRadius="9"
                         AutomationProperties.Name="Xem chi tiết chất lượng file nhạc" Click="ShowAudioDetailsClicked" Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon Glyph="&#xE950;" FontSize="16" />
-                            <TextBlock x:Name="PlayerSourceMode" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <Grid VerticalAlignment="Center">
+                            <Border x:Name="PlayerHiResIcon" Padding="6,2" CornerRadius="6" BorderThickness="1"
+                                Background="#28D4A04A" BorderBrush="#E6F5C78C" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Path Data="M 1,4 L 1,8 M 3.5,1.5 L 3.5,10.5 M 6,3 L 6,9"
+                                        Width="7" Height="12" Stroke="#FFF5C78C" StrokeThickness="1.4"
+                                        StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" />
+                                    <TextBlock Text="HR" FontSize="10.5" FontWeight="Bold" CharacterSpacing="50"
+                                        Foreground="#FFF5C78C" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="PlayerCdIcon" Padding="6,3" CornerRadius="6" BorderThickness="1"
+                                Background="#18FFFFFF" BorderBrush="#48FFF5EE" Visibility="Collapsed">
+                                <Path Data="M 1,5 C 3,1 6,1 8,5 C 10,9 13,9 15,5 M 1,8.5 C 3,4.5 6,4.5 8,8.5 C 10,12.5 13,12.5 15,8.5"
+                                    Width="16" Height="13" Stroke="#FFE8EEF5" StrokeThickness="1.5"
+                                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" />
+                            </Border>
+                            <Path x:Name="PlayerLossyIcon" Data="M 1,5 L 1,9 M 4,2.5 L 4,11.5 M 7,4 L 7,10 M 10,2 L 10,12 M 13,5 L 13,9"
+                                Width="14" Height="14" Stroke="{ThemeResource AureliaMutedBrush}" StrokeThickness="1.5"
+                                StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" Visibility="Collapsed" />
+                            <TextBlock x:Name="PlayerSourceMode" Visibility="Collapsed" />
+                        </Grid>
                     </Button>
                     <Button x:Name="PlayerSignalButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="8,4"
                         AutomationProperties.Name="Chuyển đổi chế độ WASAPI Exclusive và Shared" Click="ToggleOutputModeClicked">
