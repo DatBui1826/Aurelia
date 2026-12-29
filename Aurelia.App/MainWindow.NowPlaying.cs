@@ -16,7 +16,6 @@ public sealed partial class MainWindow
     private FrameworkElement? _nowReturnSection;
     private Button? _nowEntryButton;
     private LyricsTrack? _nowIdentityTrack;
-    private ExploreCard? _nowExploreSample;
     private LyricsTrack? _nowArtworkRequested;
     private object? _nowShownQueue;
     private int _nowShownQueueCount = -1;
@@ -280,20 +279,16 @@ public sealed partial class MainWindow
     private void UpdateNowPlayingTrack(TrackDetails? details)
     {
         var track = _visibleLyricsTrack;
-        var sample = _playingExploreSample;
-        if (!ReferenceEquals(track, _nowIdentityTrack) || !ReferenceEquals(sample, _nowExploreSample))
+        if (!ReferenceEquals(track, _nowIdentityTrack))
         {
             _nowIdentityTrack = track;
-            _nowExploreSample = sample;
             _nowArtworkRequested = null;
             NowTitle.Text = TrackTitle.Text;
             NowArtist.Visibility = Visibility.Collapsed;
             NowCover.Source = null;
             NowAmbientArt.Source = null;
             GlobalAmbientArt.Source = null;
-            NowExploreCover.Background = sample?.Cover;
-            NowExploreCover.Visibility = sample is null ? Visibility.Collapsed : Visibility.Visible;
-            NowCoverPlaceholder.Visibility = sample is null ? Visibility.Visible : Visibility.Collapsed;
+            NowCoverPlaceholder.Visibility = Visibility.Visible;
         }
         NowSource.Text = details is not null ? TrackSource.Text : "";
         NowSource.Visibility = details is not null ? Visibility.Visible : Visibility.Collapsed;

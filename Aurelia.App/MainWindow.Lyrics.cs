@@ -396,7 +396,6 @@ public sealed partial class MainWindow
         }
 
         _lyrics = lyrics;
-        NowWordSync.Visibility = lyrics?.HasWordTiming == true ? Visibility.Visible : Visibility.Collapsed;
         _lyricsOffset = offset;
         _activeLyricsLine = -1;
         _lyricsRows = lyrics is null ? [] : lyrics.Lines.Select(line => new LyricsDisplayLine(line)).ToArray();

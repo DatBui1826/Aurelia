@@ -9,14 +9,14 @@ namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
+    private readonly ExploreSavedStore _exploreSavedStore = new(Path.Combine(DataDirectory, "library.db"));
     private HashSet<string>? _favorites;
     private bool _savingFavorite;
 
     private sealed record FavoriteListItem(string Key, string Title, string Subtitle, string SourceBadge,
         LocalFolderTrack? LocalTrack = null, DriveLibraryEntry? DriveEntry = null, string? DirectLocalPath = null);
 
-    private string? FavoriteKey => _visibleLyricsTrack?.Key ??
-        (_playingExploreSample is { } sample ? "sample:" + sample.Track.Id : null);
+    private string? FavoriteKey => _visibleLyricsTrack?.Key;
 
     private async Task LoadFavoritesAsync()
     {

@@ -10,7 +10,10 @@ internal sealed record SessionState(
     string? LastLocalPath = null,
     double PositionSeconds = 0,
     string? PreferredDeviceId = null,
-    int ReplayGainMode = 0);
+    int ReplayGainMode = 0,
+    bool PreferExclusive = false,
+    bool SidebarCollapsed = false,
+    bool HideRightQueue = false);
 
 internal static class SessionStateStore
 {

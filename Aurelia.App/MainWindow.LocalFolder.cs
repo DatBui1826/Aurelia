@@ -8,6 +8,7 @@ namespace Aurelia.App;
 
 public sealed partial class MainWindow
 {
+    private readonly LocalLibraryCache _localLibraryCache = new(Path.Combine(DataDirectory, "library.db"));
     private CancellationTokenSource? _localFolderScan;
     private LocalFolderTrack[] _localFolderTracks = [];
     private string[] _localFolders = [];
@@ -41,7 +42,18 @@ public sealed partial class MainWindow
     {
         Shell.Loaded -= RestoreLocalFolder;
         await LoadLocalFolderAsync(choose: false);
-        await RestoreLastPlaybackSessionAsync();
+        if (!string.IsNullOrWhiteSpace(_launchAudioPath) && File.Exists(_launchAudioPath))
+        {
+            string target = _launchAudioPath;
+            _launchAudioPath = null;
+            _driveNoticeForPlayback = false;
+            UpdateNowDriveStatus();
+            await RunCommandAsync(() => Task.Run(() => OpenLocalPlayback(target)));
+        }
+        else
+        {
+            await RestoreLastPlaybackSessionAsync();
+        }
     }
 
     private async Task<string?> LoadLocalFolderAsync(bool choose, bool append = false)
@@ -102,13 +114,30 @@ public sealed partial class MainWindow
         return null;
     }
 
-    private static LocalFolderTrack[] EnrichLocalTrackTags(LocalFolderTrack[] tracks, CancellationToken token)
+    private LocalFolderTrack[] EnrichLocalTrackTags(LocalFolderTrack[] tracks, CancellationToken token)
     {
+        Dictionary<string, LocalFolderTrack> cached;
+        try
+        {
+            cached = _localLibraryCache.ReadAll();
+        }
+        catch
+        {
+            cached = new Dictionary<string, LocalFolderTrack>(StringComparer.OrdinalIgnoreCase);
+        }
+
         var enriched = new LocalFolderTrack[tracks.Length];
+        var toPersist = new List<LocalFolderTrack>();
         for (int i = 0; i < tracks.Length; i++)
         {
             token.ThrowIfCancellationRequested();
             var track = tracks[i];
+            if (cached.TryGetValue(track.Path, out var hit) &&
+                hit.LastWriteTimeUtc.Ticks == track.LastWriteTimeUtc.Ticks)
+            {
+                enriched[i] = hit with { RelativePath = track.RelativePath };
+                continue;
+            }
             try
             {
                 using var file = TagLib.File.Create(track.Path, TagLib.ReadStyle.Average);
@@ -119,7 +148,7 @@ public sealed partial class MainWindow
                     ? $"{ext} {props.BitsPerSample}/{props.AudioSampleRate / 1000d:0.#}"
                     : props.AudioSampleRate > 0 ? $"{ext} {props.AudioSampleRate / 1000d:0.#}k" : ext;
                 string? duration = props.Duration > TimeSpan.Zero ? FormatTime(props.Duration) : null;
-                enriched[i] = track with
+                var updated = track with
                 {
                     TagTitle = tags.Title,
                     Artist = tags.Artist ?? tags.AlbumArtist,
@@ -133,11 +162,19 @@ public sealed partial class MainWindow
                     DurationText = duration,
                     GenreTags = tags.GenreTags
                 };
+                enriched[i] = updated;
+                toPersist.Add(updated);
             }
             catch (Exception error) when (AudioFileTags.IsReadError(error) || error is COMException)
             {
                 enriched[i] = track;
             }
+        }
+
+        if (toPersist.Count > 0)
+        {
+            try { _localLibraryCache.UpsertBatch(toPersist); }
+            catch (Exception error) { Debug.WriteLine(error); }
         }
         return enriched;
     }

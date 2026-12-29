@@ -106,7 +106,7 @@ public sealed partial class MainWindow
     {
         if (_syncingReplayGain || _closing || ReplayGainSelector is null) return;
         _replayGainMode = (ReplayGainMode)Math.Clamp(ReplayGainSelector.SelectedIndex, 0, 2);
-        string? localPath = _playingDriveName is null && _playingExploreSample is null
+        string? localPath = _playingDriveName is null
             ? _openedLyricsTrack?.AudioPath : null;
         float linear = await Task.Run(() => ComputeReplayGainForPath(localPath));
         UpdateReplayGainStatus();
@@ -204,6 +204,7 @@ public sealed partial class MainWindow
         {
             return;
         }
+        UpdateListeningStatsTick(snapshot.IsPlaying);
 
         var interval = TimeSpan.FromMilliseconds(snapshot.IsPlaying && _lyrics is not null &&
             LyricsPaneVisible ? 40 : 150);
@@ -271,7 +272,7 @@ public sealed partial class MainWindow
         if (_player.Track is not { } track || sender is not FrameworkElement anchor) return;
 
         var signal = AudioSignalPath.Describe(track, _player.HasPlaybackSession, _player.IsOutputSuspended);
-        string? filePath = _playingDriveName is null && _playingExploreSample is null ? _openedLyricsTrack?.AudioPath : null;
+        string? filePath = _playingDriveName is null ? _openedLyricsTrack?.AudioPath : null;
         long? fileBytes = filePath is not null && File.Exists(filePath) ? new FileInfo(filePath).Length : null;
         int? bitrateKbps = null;
         if (fileBytes is { } bytes && track.Duration.TotalSeconds > 0.5)
@@ -423,6 +424,64 @@ public sealed partial class MainWindow
             Content = root,
             Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight
         };
+
+        if (!string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath))
+        {
+            var inspectBox = new StackPanel { Spacing = 6 };
+            var inspectBtn = new Button
+            {
+                Content = "Kiểm tra Lossless thật (FFT)",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                CornerRadius = new CornerRadius(8)
+            };
+            inspectBtn.Click += async (_, _) =>
+            {
+                inspectBtn.IsEnabled = false;
+                inspectBtn.Content = "Đang phân tích phổ tần…";
+                try
+                {
+                    var report = await Task.Run(() => AudioSpectrumInspector.Analyze(filePath));
+                    inspectBox.Children.Clear();
+                    inspectBox.Children.Add(new TextBlock
+                    {
+                        Text = report.Verdict,
+                        FontSize = 12,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = GetThemeBrush(report.LikelyUpscaled ? "AureliaSignalWarningBrush" : "AureliaSignalGoodBrush")
+                    });
+                    inspectBox.Children.Add(new TextBlock
+                    {
+                        Text = $"Peak: {report.PeakDb:0.0} dBFS · Cắt dải: ~{report.CutoffKhz:0.#} kHz · {report.SampleRate / 1000d:0.#} kHz",
+                        FontSize = 11,
+                        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+                        Foreground = GetThemeBrush("AureliaMutedBrush")
+                    });
+                    var barsGrid = new Grid { Height = 44, ColumnSpacing = 3, Margin = new Thickness(0, 2, 0, 0) };
+                    for (int b = 0; b < report.NormalizedBands.Length; b++)
+                    {
+                        barsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        var bar = new Border
+                        {
+                            Height = Math.Max(4, 42 * report.NormalizedBands[b]),
+                            VerticalAlignment = VerticalAlignment.Bottom,
+                            CornerRadius = new CornerRadius(3, 3, 1, 1),
+                            Background = GetThemeBrush(report.LikelyUpscaled && b >= 8 ? "AureliaSignalWarningBrush" : "AureliaAccentBrush")
+                        };
+                        Grid.SetColumn(bar, b);
+                        barsGrid.Children.Add(bar);
+                    }
+                    inspectBox.Children.Add(barsGrid);
+                }
+                catch (Exception ex)
+                {
+                    inspectBtn.Content = $"Lỗi phân tích: {ex.Message}";
+                }
+            };
+            inspectBox.Children.Add(inspectBtn);
+            root.Children.Add(inspectBox);
+        }
+
         var openAudioBtn = new Button
         {
             Content = "Mở cài đặt Âm thanh & EQ",
@@ -452,6 +511,7 @@ public sealed partial class MainWindow
     private async void SetOutputPreference(bool preferExclusive)
     {
         _player.SetPreferExclusive(preferExclusive);
+        SaveSessionState();
         bool ready = !_closing && !_busy && _driveCancellation is null;
         UpdateOutputModeControls(ready);
         if (ready && _player.Track is not null && !_player.IsOutputSuspended &&

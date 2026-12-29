@@ -32,6 +32,8 @@
     <Compile Include="../Aurelia.App/Drive/PickerCallback.cs" Link="Drive/PickerCallback.cs" />
     <Compile Include="../Aurelia.App/LyricsFileMetadata.cs" Link="LyricsFileMetadata.cs" />
     <Compile Include="../Aurelia.App/LocalMusicFolder.cs" Link="LocalMusicFolder.cs" />
+    <Compile Include="../Aurelia.App/LocalLibraryCache.cs" Link="LocalLibraryCache.cs" />
+    <Compile Include="../Aurelia.App/ListeningStatsStore.cs" Link="ListeningStatsStore.cs" />
     <Compile Include="../Aurelia.App/LocalLibraryFilter.cs" Link="LocalLibraryFilter.cs" />
     <Compile Include="../Aurelia.App/LocalPlaylistStore.cs" Link="LocalPlaylistStore.cs" />
     <Compile Include="../Aurelia.App/PlaybackQueue.cs" Link="PlaybackQueue.cs" />

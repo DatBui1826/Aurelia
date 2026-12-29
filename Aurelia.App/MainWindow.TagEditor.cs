@@ -157,6 +157,7 @@ public sealed partial class MainWindow
             if (!_closing)
             {
                 InvalidateCoverCache(track.Path);
+                try { _localLibraryCache.Invalidate(track.Path); } catch { }
                 _nowArtworkRequested = null;
                 UpdateNowPlayingTrack(_player.Track);
                 await LoadLocalFolderAsync(choose: false);

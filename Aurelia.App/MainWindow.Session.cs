@@ -17,6 +17,9 @@ public sealed partial class MainWindow
         _shufflePlayback = _sessionState.Shuffle;
         _repeatTrack = _sessionState.Repeat;
         _showRemainingTime = _sessionState.ShowRemainingTime;
+        _sidebarCollapsed = _sessionState.SidebarCollapsed;
+        _userHidRightQueue = _sessionState.HideRightQueue;
+        _player.SetPreferExclusive(_sessionState.PreferExclusive);
         if (!string.IsNullOrWhiteSpace(_sessionState.PreferredDeviceId))
         {
             _player.SetPreferredDevice(_sessionState.PreferredDeviceId);
@@ -40,7 +43,6 @@ public sealed partial class MainWindow
                 _player.Open(path);
                 _localQueue = null;
                 ReleaseDriveFile();
-                _playingExploreSample = null;
                 _openedLyricsTrack = LyricsTrack.ForLocalFile(path);
                 if (targetSeconds > 0.5 && _player.Track is { } opened && targetSeconds < opened.Duration.TotalSeconds - 1)
                 {
@@ -62,7 +64,7 @@ public sealed partial class MainWindow
             ElementTheme.Dark => "Dark",
             _ => "Default"
         };
-        string? localPath = _playingDriveName is null && _playingExploreSample is null &&
+        string? localPath = _playingDriveName is null &&
             _openedLyricsTrack is { } track && File.Exists(track.AudioPath)
             ? track.AudioPath : _sessionState.LastLocalPath;
         double position = localPath is not null && _player.Track is not null
@@ -76,7 +78,10 @@ public sealed partial class MainWindow
             LastLocalPath: localPath,
             PositionSeconds: position,
             PreferredDeviceId: _player.PreferredDeviceId,
-            ReplayGainMode: (int)_replayGainMode);
+            ReplayGainMode: (int)_replayGainMode,
+            PreferExclusive: _player.PreferExclusive,
+            SidebarCollapsed: _sidebarCollapsed,
+            HideRightQueue: _userHidRightQueue);
         SessionStateStore.Save(SessionStateFile, _sessionState);
     }
 }

@@ -15,20 +15,28 @@ namespace Aurelia.App;
 internal sealed class LocalSongRow : INotifyPropertyChanged
 {
     private bool _isFavorite;
+    private bool _isPlaying;
     private Brush _favoriteBrush;
+    private Brush _titleBrush;
+    private Brush _numberBrush;
 
-    public LocalSongRow(LocalFolderTrack track, int index, bool isFavorite, Brush heartBrush, Brush mutedBrush)
+    public LocalSongRow(LocalFolderTrack track, int index, bool isFavorite, bool isPlaying,
+        Brush heartBrush, Brush mutedBrush, Brush accentBrush, Brush textBrush)
     {
         Track = track;
         RowNumber = (index + 1).ToString("D2");
         _isFavorite = isFavorite;
+        _isPlaying = isPlaying;
         _favoriteBrush = isFavorite ? heartBrush : mutedBrush;
+        _titleBrush = isPlaying ? accentBrush : textBrush;
+        _numberBrush = isPlaying ? accentBrush : mutedBrush;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public LocalFolderTrack Track { get; }
     public string RowNumber { get; }
+    public string RowDisplay => _isPlaying ? "▶" : RowNumber;
     public string Path => Track.Path;
     public string RelativePath => Track.RelativePath;
     public string DisplayTitle => Track.DisplayTitle;
@@ -37,6 +45,8 @@ internal sealed class LocalSongRow : INotifyPropertyChanged
     public string DisplayDuration => Track.DisplayDuration;
     public string FavoriteGlyph => _isFavorite ? "\uEB52" : "\uEB51";
     public Brush FavoriteBrush => _favoriteBrush;
+    public Brush TitleBrush => _titleBrush;
+    public Brush NumberBrush => _numberBrush;
     public string FavoriteTooltip => _isFavorite ? "Bỏ khỏi Đã thích" : "Thích bài hát";
 
     public void SetFavorite(bool isFavorite, Brush heartBrush, Brush mutedBrush)
@@ -48,6 +58,19 @@ internal sealed class LocalSongRow : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteGlyph)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteBrush)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteTooltip)));
+    }
+
+    public void SetPlaying(bool isPlaying, Brush accentBrush, Brush textBrush, Brush mutedBrush)
+    {
+        var nextTitle = isPlaying ? accentBrush : textBrush;
+        var nextNumber = isPlaying ? accentBrush : mutedBrush;
+        if (_isPlaying == isPlaying && ReferenceEquals(_titleBrush, nextTitle)) return;
+        _isPlaying = isPlaying;
+        _titleBrush = nextTitle;
+        _numberBrush = nextNumber;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RowDisplay)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TitleBrush)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NumberBrush)));
     }
 }
 
@@ -222,6 +245,20 @@ public sealed partial class MainWindow
             {
                 row.SetFavorite(liked, heartBrush, mutedBrush);
             }
+        }
+    }
+
+    private void SyncActiveLocalSongRow(string? activePath)
+    {
+        if (LocalFolderFiles?.ItemsSource is not LocalSongRow[] rows) return;
+        var accentBrush = GetThemeBrush("AureliaAccentBrush");
+        var textBrush = GetThemeBrush("AureliaTextBrush");
+        var mutedBrush = GetThemeBrush("AureliaMutedBrush");
+        foreach (var row in rows)
+        {
+            bool playing = activePath is not null &&
+                string.Equals(row.Path, activePath, StringComparison.OrdinalIgnoreCase);
+            row.SetPlaying(playing, accentBrush, textBrush, mutedBrush);
         }
     }
 
@@ -403,10 +440,14 @@ public sealed partial class MainWindow
         {
             var heartBrush = GetThemeBrush("AureliaHeartBrush");
             var mutedBrush = GetThemeBrush("AureliaMutedBrush");
+            var accentBrush = GetThemeBrush("AureliaAccentBrush");
+            var textBrush = GetThemeBrush("AureliaTextBrush");
+            string? activePath = _openedLyricsTrack?.AudioPath;
             var songRows = rows.Select((track, i) =>
             {
                 bool liked = _favorites?.Contains("local:" + track.Path.ToUpperInvariant()) == true;
-                return new LocalSongRow(track, i, liked, heartBrush, mutedBrush);
+                bool playing = activePath is not null && string.Equals(track.Path, activePath, StringComparison.OrdinalIgnoreCase);
+                return new LocalSongRow(track, i, liked, playing, heartBrush, mutedBrush, accentBrush, textBrush);
             }).ToArray();
             LocalFolderFiles.ItemsSource = songRows;
             if (_openedLyricsTrack is { } activeLocal)

@@ -1,3 +1,4 @@
+using Aurelia.Audio;
 using Microsoft.UI.Xaml;
 
 namespace Aurelia.App;
@@ -10,7 +11,12 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _window = new MainWindow();
+        string? launchAudioPath = Environment.GetCommandLineArgs()
+            .Skip(1)
+            .FirstOrDefault(arg => !string.IsNullOrWhiteSpace(arg) &&
+                File.Exists(arg) &&
+                LocalPlayer.IsSupportedExtension(Path.GetExtension(arg)));
+        _window = new MainWindow(launchAudioPath);
         _window.Activate();
     }
 }

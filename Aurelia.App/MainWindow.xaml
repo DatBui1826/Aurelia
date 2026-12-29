@@ -108,6 +108,9 @@
                             <MenuFlyoutSeparator />
                             <ToggleMenuFlyoutItem x:Name="MinimizeToTrayItem" Text="Thu xuống khay hệ thống khi đóng" Click="MinimizeToTrayToggled" />
                             <MenuFlyoutItem x:Name="ManageDriveCacheMenuItem" Text="Quản lý bộ nhớ đệm Drive" Click="ManageDriveCacheClicked" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="Thống kê nghe nhạc" Click="ShowListeningStatsClicked" />
+                            <MenuFlyoutItem Text="Kiểm tra bản cập nhật…" Click="CheckForUpdatesClicked" />
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
@@ -434,9 +437,9 @@
                             <DataTemplate>
                                 <Grid ColumnDefinitions="32,Auto,*,Auto,56,Auto,Auto,Auto" ColumnSpacing="10" MinHeight="56" Padding="4,6"
                                     ToolTipService.ToolTip="{Binding RelativePath}">
-                                    <TextBlock Text="{Binding RowNumber}" FontSize="12" FontFamily="Consolas"
+                                    <TextBlock Text="{Binding RowDisplay}" FontSize="12" FontFamily="Consolas" FontWeight="SemiBold"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        Foreground="{ThemeResource AureliaMutedBrush}" />
+                                        Foreground="{Binding NumberBrush}" />
                                     <Border Grid.Column="1" Width="42" Height="42" CornerRadius="8" Background="{ThemeResource AureliaRailBrush}"
                                         BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1">
                                         <Grid>
@@ -446,7 +449,7 @@
                                     </Border>
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
                                         <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                            Foreground="{ThemeResource AureliaTextBrush}" />
+                                            Foreground="{Binding TitleBrush}" />
                                         <TextBlock Text="{Binding DisplayCredits}" FontSize="12" TextTrimming="CharacterEllipsis"
                                             Foreground="{ThemeResource AureliaMutedBrush}" />
                                     </StackPanel>
@@ -676,108 +679,6 @@
                         </Grid>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="ExploreSection" MaxWidth="1280" RowDefinitions="Auto,*" Visibility="Collapsed">
-                    <StackPanel Margin="18,12,18,8" Spacing="2">
-                        <TextBlock Text="Khám phá" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
-                        <TextBlock Text="Nội dung mẫu · Nghe thử 30 giây" Foreground="{ThemeResource AureliaMutedBrush}" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <ScrollViewer.Resources>
-                            <DataTemplate x:Key="ExploreRowTemplate">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,0,0,5">
-                                    <TextBlock Text="{Binding Rank}" Visibility="{Binding RankVisibility}" Width="24"
-                                        Foreground="{ThemeResource AureliaMutedBrush}" VerticalAlignment="Center" />
-                                    <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Tag="{Binding Card}"
-                                        AutomationProperties.Name="{Binding Card.PlayName}" Click="ExplorePlayClicked"
-                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="4" MinHeight="44">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                            <Border Width="34" Height="34" CornerRadius="5" Background="{Binding Card.Cover}" />
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Card.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Card.Artist}" FontSize="12" TextTrimming="CharacterEllipsis"
-                                                    Foreground="{ThemeResource AureliaMutedBrush}" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </Button>
-                                    <Button Grid.Column="2" MinHeight="36" VerticalAlignment="Center" Tag="{Binding Card}"
-                                        Content="{Binding Card.SaveLabel}" AutomationProperties.Name="{Binding Card.SaveName}"
-                                        Click="ExploreSaveClicked" />
-                                </Grid>
-                            </DataTemplate>
-                        </ScrollViewer.Resources>
-                        <StackPanel Margin="18,0,18,16" Spacing="10">
-                            <InfoBar x:Name="ExploreStatus" IsOpen="False" IsClosable="True" />
-                            <SelectorBar x:Name="ExploreGenres" AutomationProperties.Name="Lọc theo thể loại" SelectionChanged="ExploreGenreChanged">
-                                <SelectorBarItem Text="Tất cả" IsSelected="True" />
-                                <SelectorBarItem Text="Indie" />
-                                <SelectorBarItem Text="Ambient" />
-                                <SelectorBarItem Text="Jazz" />
-                            </SelectorBar>
-                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                                <TextBlock Text="Mới phát hành" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center"
-                                    AutomationProperties.HeadingLevel="Level2" />
-                                <Button x:Name="ExploreShelfPrevious" Grid.Column="1" Tag="-1" MinWidth="36" Padding="6" IsEnabled="False"
-                                    Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="Phát hành phía trước"
-                                    Click="ExploreShelfClicked">
-                                    <SymbolIcon Symbol="Back" />
-                                </Button>
-                                <Button x:Name="ExploreShelfNext" Grid.Column="2" Tag="1" MinWidth="36" Padding="6" IsEnabled="False"
-                                    Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="Phát hành tiếp theo"
-                                    Click="ExploreShelfClicked">
-                                    <SymbolIcon Symbol="Forward" />
-                                </Button>
-                            </Grid>
-                            <ScrollView x:Name="ExploreShelf" ContentOrientation="Horizontal" IgnoredInputKinds="MouseWheel"
-                                HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled"
-                                VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden" ViewChanged="ExploreShelfChanged"
-                                ExtentChanged="ExploreShelfChanged" SizeChanged="ExploreShelfSizeChanged">
-                                <ItemsControl x:Name="ExploreReleases">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8" /></ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Width="171" CornerRadius="10" BorderThickness="1" Padding="8"
-                                                Background="{ThemeResource AureliaSurfaceBrush}" BorderBrush="{ThemeResource AureliaBorderBrush}">
-                                                <StackPanel Spacing="5">
-                                                    <Grid Height="100">
-                                                        <Border CornerRadius="6" Background="{Binding Cover}" />
-                                                        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5" Padding="5,2" CornerRadius="4"
-                                                            Background="{ThemeResource AureliaRailBrush}">
-                                                            <TextBlock Text="16/22,05" FontSize="12" AutomationProperties.Name="Bản nghe thử 16 bit, 22,05 kHz" />
-                                                        </Border>
-                                                        <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="5" Width="40" Height="40"
-                                                            Padding="0" CornerRadius="20" Style="{StaticResource AccentButtonStyle}" Tag="{Binding}"
-                                                            AutomationProperties.Name="{Binding PlayName}" ToolTipService.ToolTip="Nghe thử 30 giây" Click="ExplorePlayClicked">
-                                                            <SymbolIcon Symbol="Play" />
-                                                        </Button>
-                                                    </Grid>
-                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                                        ToolTipService.ToolTip="{Binding Title}" />
-                                                    <TextBlock Text="{Binding Artist}" FontSize="12" Foreground="{ThemeResource AureliaMutedBrush}" />
-                                                    <Button Tag="{Binding}" AutomationProperties.Name="{Binding SaveName}" ToolTipService.ToolTip="{Binding CardSaveLabel}"
-                                                        MinHeight="36" HorizontalAlignment="Right" Style="{StaticResource SubtleButtonStyle}" Click="ExploreSaveClicked">
-                                                        <Grid Width="14" Height="16" IsHitTestVisible="False">
-                                                            <Path Data="M 1,1 L 13,1 L 13,15 L 7,11 L 1,15 Z"
-                                                                Stroke="{ThemeResource AureliaTextBrush}" StrokeThickness="1.4" />
-                                                            <Path Data="M 1,1 L 13,1 L 13,15 L 7,11 L 1,15 Z"
-                                                                Fill="{ThemeResource AureliaAccentBrush}" Visibility="{Binding SavedBookmark}" />
-                                                        </Grid>
-                                                    </Button>
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollView>
-                            <TextBlock Text="Bảng xếp hạng" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-                            <ItemsControl x:Name="ExploreChart" ItemTemplate="{StaticResource ExploreRowTemplate}" />
-                            <TextBlock Text="Lưu để nghe sau" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-                            <TextBlock x:Name="ExploreSavedEmpty" Text="Chưa lưu bài nào." Foreground="{ThemeResource AureliaMutedBrush}" />
-                            <ItemsControl x:Name="ExploreSavedItems" ItemTemplate="{StaticResource ExploreRowTemplate}" />
-                        </StackPanel>
-                    </ScrollViewer>
-                </Grid>
                 <ScrollViewer x:Name="MainScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="AudioSection" Padding="18,16,18,24" MaxWidth="1040" Spacing="14">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -957,7 +858,6 @@
                             <Grid>
                                 <FontIcon x:Name="NowCoverPlaceholder" Glyph="&#xE8D6;" FontSize="24"
                                     Foreground="{ThemeResource AureliaAccentBrush}" />
-                                <Border x:Name="NowExploreCover" CornerRadius="15" Visibility="Collapsed" />
                                 <Image x:Name="NowCover" Stretch="UniformToFill" AutomationProperties.Name="Ảnh bìa bài hát" />
                             </Grid>
                         </Border>
@@ -973,8 +873,6 @@
                                 Background="{ThemeResource AureliaGlassPillBrush}" BorderBrush="{ThemeResource AureliaAccentBrush}" Visibility="Collapsed">
                                 <TextBlock x:Name="NowQuality" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AureliaAccentBrush}" />
                             </Border>
-                            <TextBlock x:Name="NowWordSync" Text="Đồng bộ từng từ" FontSize="12" Visibility="Collapsed"
-                                Foreground="{ThemeResource AureliaMutedBrush}" />
                         </StackPanel>
                     </Grid>
 
@@ -1326,5 +1224,61 @@
                 </DropDownButton>
             </Grid>
         </Border>
+
+        <Grid x:Name="MiniPlayerOverlay" Grid.RowSpan="4" Visibility="Collapsed"
+            Background="{ThemeResource AureliaRailBrush}" RowDefinitions="Auto,*,Auto" Padding="12,6,12,10" RowSpacing="8">
+            <Grid x:Name="MiniPlayerTitleBar" ColumnDefinitions="*,Auto" Padding="0,2,118,0">
+                <TextBlock Text="Aurelia Mini" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                    Foreground="{ThemeResource AureliaMutedBrush}" />
+                <Button Grid.Column="1" Width="28" Height="28" Padding="0" CornerRadius="8"
+                    Style="{StaticResource SubtleButtonStyle}" Click="ToggleMiniPlayerClicked"
+                    ToolTipService.ToolTip="Thoát Mini Player" AutomationProperties.Name="Thoát Mini Player">
+                    <FontIcon Glyph="&#xEE47;" FontSize="12" />
+                </Button>
+            </Grid>
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" VerticalAlignment="Center">
+                <Border Width="64" Height="64" CornerRadius="10" Background="{ThemeResource AureliaSurfaceBrush}"
+                    BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1">
+                    <Grid>
+                        <SymbolIcon Symbol="Audio" Foreground="{ThemeResource AureliaAccentBrush}" />
+                        <Image Source="{Binding Source, ElementName=NowCover}" Stretch="UniformToFill" />
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="{Binding Text, ElementName=TrackTitle}" FontSize="14" FontWeight="SemiBold"
+                        TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaTextBrush}" />
+                    <TextBlock Text="{Binding Text, ElementName=NowArtist}" FontSize="12"
+                        TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaMutedBrush}" />
+                    <TextBlock Text="{Binding Text, ElementName=PlayerSourceMode}" FontSize="11" FontFamily="Consolas"
+                        Foreground="{ThemeResource AureliaAccentBrush}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <Button Style="{StaticResource SubtleButtonStyle}" Width="30" Height="30" Padding="0" CornerRadius="15"
+                        IsEnabled="{Binding IsEnabled, ElementName=PlayerPrevious}" Click="PreviousTrackClicked"
+                        ToolTipService.ToolTip="Bài trước">
+                        <SymbolIcon Symbol="Previous" />
+                    </Button>
+                    <Button Width="36" Height="36" Padding="0" CornerRadius="18"
+                        Background="{ThemeResource AureliaTextBrush}" Foreground="{ThemeResource AureliaOnAccentBrush}"
+                        IsEnabled="{Binding IsEnabled, ElementName=PlayButton}" Click="PlayClicked"
+                        ToolTipService.ToolTip="Phát / Tạm dừng">
+                        <SymbolIcon Symbol="{Binding Symbol, ElementName=PlaybackIcon}" />
+                    </Button>
+                    <Button Style="{StaticResource SubtleButtonStyle}" Width="30" Height="30" Padding="0" CornerRadius="15"
+                        IsEnabled="{Binding IsEnabled, ElementName=PlayerNext}" Click="NextTrackClicked"
+                        ToolTipService.ToolTip="Bài tiếp theo">
+                        <SymbolIcon Symbol="Next" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Text, ElementName=Elapsed}" FontSize="11" FontFamily="Consolas"
+                    VerticalAlignment="Center" Foreground="{ThemeResource AureliaMutedBrush}" />
+                <ProgressBar Grid.Column="1" Minimum="0" Maximum="{Binding Maximum, ElementName=Timeline}"
+                    Value="{Binding Value, ElementName=Timeline}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding Text, ElementName=Duration}" FontSize="11" FontFamily="Consolas"
+                    VerticalAlignment="Center" Foreground="{ThemeResource AureliaMutedBrush}" />
+            </Grid>
+        </Grid>
     </Grid>
 </Window>

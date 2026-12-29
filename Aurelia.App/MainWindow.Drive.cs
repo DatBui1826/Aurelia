@@ -366,7 +366,6 @@ public sealed partial class MainWindow
                     _playingCacheFile?.Dispose();
                     _playingCacheFile = cached;
                     cached = null;
-                    _playingExploreSample = null;
                     _playingDriveName = tags?.Title ?? track.Name;
                     _openedLyricsTrack = LyricsTrack.ForDriveFile(lyricsKey, path, track.Name, track.Revision, prefetch, offline);
                     prefetch = null;
