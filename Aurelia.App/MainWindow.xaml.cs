@@ -208,14 +208,22 @@ public sealed partial class MainWindow : Window
         {
             AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
             MiniPlayerOverlay.Visibility = Visibility.Collapsed;
-            SetTitleBar(NowPlayingSection.Visibility == Visibility.Visible ? NowPlayingTopBar : ShellHeader);
+            MainWorkspaceGrid.Visibility = Visibility.Visible;
+            PlayerBarContainer.Visibility = Visibility.Visible;
+            bool nowPlaying = NowPlayingSection.Visibility == Visibility.Visible;
+            ShellHeader.Visibility = nowPlaying ? Visibility.Collapsed : Visibility.Visible;
+            SetTitleBar(nowPlaying ? NowPlayingTopBar : ShellHeader);
             MiniPlayerIcon.Glyph = "\uEE49";
             ToolTipService.SetToolTip(MiniPlayerButton, "Mini Player luôn nổi trên cùng");
+            UpdateResponsiveChrome(Shell.ActualWidth);
         }
         else
         {
             AppWindow.SetPresenter(AppWindowPresenterKind.CompactOverlay);
             AppWindow.Resize(new Windows.Graphics.SizeInt32(430, 178));
+            ShellHeader.Visibility = Visibility.Collapsed;
+            MainWorkspaceGrid.Visibility = Visibility.Collapsed;
+            PlayerBarContainer.Visibility = Visibility.Collapsed;
             MiniPlayerOverlay.Visibility = Visibility.Visible;
             SetTitleBar(MiniPlayerTitleBar);
             MiniPlayerIcon.Glyph = "\uEE47";
@@ -451,7 +459,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateResponsiveChrome(double width)
     {
-        if (width <= 0 || ShellHeader is null) return;
+        if (width <= 0 || ShellHeader is null || MiniPlayerOverlay?.Visibility == Visibility.Visible) return;
         bool wide = width >= 720;
         bool compact = width <= 470;
         bool stackedPlayer = !wide && !compact;
@@ -473,6 +481,12 @@ public sealed partial class MainWindow : Window
         Visibility navLabelVis = railCollapsed ? Visibility.Collapsed : Visibility.Visible;
         NavLibraryLabel.Visibility = navLabelVis;
         NavFavoritesLabel.Visibility = navLabelVis;
+        if (NavFavoritesGrid is not null)
+        {
+            NavFavoritesGrid.ColumnSpacing = railCollapsed ? 0 : 11;
+            NavFavoritesGrid.HorizontalAlignment = railCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            NavFavoritesGrid.ColumnDefinitions[1].Width = railCollapsed ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        }
         NavPlaylistLabel.Visibility = navLabelVis;
         NavAudioLabel.Visibility = navLabelVis;
         NavNowPlayingLabel.Visibility = navLabelVis;

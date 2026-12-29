@@ -127,7 +127,7 @@
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*">
+        <Grid x:Name="MainWorkspaceGrid" Grid.Row="1" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*">
             <Border x:Name="NavigationRail" Grid.ColumnSpan="2" Width="232" Background="{ThemeResource AureliaRailBrush}"
                 BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="0,0,1,0">
                 <Grid RowDefinitions="Auto,*,Auto">
@@ -141,8 +141,8 @@
                         </Button>
                         <Button x:Name="NavFavoritesButton" Style="{StaticResource AureliaSectionButtonStyle}" CornerRadius="10"
                             Click="NavFavoritesClicked" ToolTipService.ToolTip="Đã thích">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" HorizontalAlignment="Stretch">
-                                <FontIcon Glyph="&#xEB52;" FontSize="14" Foreground="{ThemeResource AureliaHeartBrush}" VerticalAlignment="Center" />
+                            <Grid x:Name="NavFavoritesGrid" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" HorizontalAlignment="Stretch">
+                                <FontIcon Glyph="&#xEB52;" FontSize="15" Foreground="{ThemeResource AureliaHeartBrush}" VerticalAlignment="Center" />
                                 <TextBlock x:Name="NavFavoritesLabel" Grid.Column="1" Text="Đã thích" VerticalAlignment="Center" />
                                 <Border x:Name="SidebarFavBadge" Grid.Column="2" Padding="7,1" CornerRadius="10" VerticalAlignment="Center"
                                     Background="#28FF5C77" Visibility="Collapsed">
@@ -1226,8 +1226,8 @@
         </Border>
 
         <Grid x:Name="MiniPlayerOverlay" Grid.RowSpan="4" Visibility="Collapsed"
-            Background="{ThemeResource AureliaRailBrush}" RowDefinitions="Auto,*,Auto" Padding="12,6,12,10" RowSpacing="8">
-            <Grid x:Name="MiniPlayerTitleBar" ColumnDefinitions="*,Auto" Padding="0,2,118,0">
+            Background="{ThemeResource AureliaBackgroundBrush}" RowDefinitions="Auto,*,Auto" Padding="14,6,14,12" RowSpacing="8">
+            <Grid x:Name="MiniPlayerTitleBar" ColumnDefinitions="*,Auto" Padding="0,2,46,0">
                 <TextBlock Text="Aurelia Mini" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
                     Foreground="{ThemeResource AureliaMutedBrush}" />
                 <Button Grid.Column="1" Width="28" Height="28" Padding="0" CornerRadius="8"
