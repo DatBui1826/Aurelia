@@ -35,6 +35,7 @@ public sealed class LocalPlayer : IDisposable
     private const int DeviceInUse = unchecked((int)0x8889000A);
 
     private WaveStream? _reader;
+    private string? _trackPath;
     private PlaybackSession? _session;
     private TimeSpan _startPosition;
     private ParametricEqualizer? _equalizer;
@@ -257,6 +258,7 @@ public sealed class LocalPlayer : IDisposable
 
         oldReader?.Dispose();
         _reader = next.Reader;
+        _trackPath = next.Path;
         _startPosition = -TimeSpan.FromSeconds(transitionSeconds);
         session.LastPosition = TimeSpan.Zero;
         Track = new TrackDetails(Path.GetFileName(next.Path), next.Duration,
@@ -325,6 +327,7 @@ public sealed class LocalPlayer : IDisposable
             };
             Dispose();
             _reader = reader;
+            _trackPath = path;
             _session = session;
             _startPosition = TimeSpan.Zero;
             Track = track;
@@ -477,6 +480,16 @@ public sealed class LocalPlayer : IDisposable
 
             OutputCheckpoint current = previous ?? ReadOutputCheckpoint();
             TimeSpan target = ClampPosition(position ?? current.Position, track.Duration);
+            // Windows Media Foundation's FLAC IMFSourceReader deadlocks inside ReadSample after
+            // repeated SetCurrentPosition seeks on the same instance. Reopening a fresh reader
+            // (~17ms) guarantees every seek starts from a clean demuxer state.
+            if (reader is MediaFoundationReader && !string.IsNullOrWhiteSpace(_trackPath) && File.Exists(_trackPath))
+            {
+                var fresh = new MediaFoundationReader(_trackPath);
+                reader.Dispose();
+                reader = fresh;
+                _reader = fresh;
+            }
             reader.CurrentTime = target;
             _startPosition = target == track.Duration ? target : reader.CurrentTime;
             replacement = new PlaybackSession(reader, equalizer, ReplayGainLinear, preferExclusive, PreferredDeviceId);
@@ -697,6 +710,7 @@ public sealed class LocalPlayer : IDisposable
             _session = null;
             _reader?.Dispose();
             _reader = null;
+            _trackPath = null;
             Track = null;
             _startPosition = TimeSpan.Zero;
             IsOutputSuspended = false;
