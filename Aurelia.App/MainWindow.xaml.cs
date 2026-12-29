@@ -31,6 +31,9 @@ public sealed partial class MainWindow : Window
     private bool _sidebarCollapsed;
     private bool _userHidRightQueue;
     private bool _showNowPlayingQueue;
+    private bool _inMiniPlayer;
+    private bool _miniAlwaysOnTop = true;
+    private Windows.Graphics.SizeInt32 _savedWindowSize = new(1240, 760);
     private string? _launchAudioPath;
 
     public MainWindow(string? launchAudioPath = null)
@@ -203,10 +206,17 @@ public sealed partial class MainWindow : Window
 
     private void ToggleMiniPlayerClicked(object sender, RoutedEventArgs args)
     {
-        bool isCompact = AppWindow.Presenter.Kind == AppWindowPresenterKind.CompactOverlay;
-        if (isCompact)
+        if (_inMiniPlayer)
         {
+            _inMiniPlayer = false;
             AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+            if (AppWindow.Presenter is OverlappedPresenter overlapped)
+            {
+                overlapped.IsAlwaysOnTop = false;
+                overlapped.IsMaximizable = true;
+                overlapped.IsMinimizable = true;
+            }
+            AppWindow.Resize(_savedWindowSize);
             MiniPlayerOverlay.Visibility = Visibility.Collapsed;
             MainWorkspaceGrid.Visibility = Visibility.Visible;
             PlayerBarContainer.Visibility = Visibility.Visible;
@@ -219,16 +229,53 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            AppWindow.SetPresenter(AppWindowPresenterKind.CompactOverlay);
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(430, 178));
+            _savedWindowSize = AppWindow.Size;
+            _inMiniPlayer = true;
+            _miniAlwaysOnTop = true;
             ShellHeader.Visibility = Visibility.Collapsed;
             MainWorkspaceGrid.Visibility = Visibility.Collapsed;
             PlayerBarContainer.Visibility = Visibility.Collapsed;
             MiniPlayerOverlay.Visibility = Visibility.Visible;
+            ApplyMiniPlayerPresenter();
             SetTitleBar(MiniPlayerTitleBar);
-            MiniPlayerIcon.Glyph = "\uEE47";
-            ToolTipService.SetToolTip(MiniPlayerButton, "Thoát Mini Player");
+            MiniPlayerIcon.Glyph = "\uE740";
+            ToolTipService.SetToolTip(MiniPlayerButton, "Quay lại cửa sổ chính");
         }
+    }
+
+    private void ToggleMiniPinClicked(object sender, RoutedEventArgs args)
+    {
+        if (!_inMiniPlayer) return;
+        _miniAlwaysOnTop = !_miniAlwaysOnTop;
+        ApplyMiniPlayerPresenter();
+    }
+
+    private void ApplyMiniPlayerPresenter()
+    {
+        var miniSize = new Windows.Graphics.SizeInt32(436, 198);
+        if (_miniAlwaysOnTop)
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.CompactOverlay);
+            MiniPlayerTitleBar.Padding = new Thickness(0, 0, 44, 0);
+            MiniPinIcon.Glyph = "\uE840";
+            MiniPinIcon.Foreground = GetThemeBrush("AureliaAccentBrush");
+            ToolTipService.SetToolTip(MiniPinButton, "Đang ghim luôn nổi trên cùng (bấm để bỏ ghim)");
+        }
+        else
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+            if (AppWindow.Presenter is OverlappedPresenter overlapped)
+            {
+                overlapped.IsAlwaysOnTop = false;
+                overlapped.IsMaximizable = false;
+                overlapped.IsMinimizable = true;
+            }
+            MiniPlayerTitleBar.Padding = new Thickness(0, 0, 138, 0);
+            MiniPinIcon.Glyph = "\uE77A";
+            MiniPinIcon.Foreground = GetThemeBrush("AureliaMutedBrush");
+            ToolTipService.SetToolTip(MiniPinButton, "Ghim luôn nổi trên cùng");
+        }
+        AppWindow.Resize(miniSize);
     }
 
     private void SleepTimerSelected(object sender, RoutedEventArgs args)
@@ -459,7 +506,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateResponsiveChrome(double width)
     {
-        if (width <= 0 || ShellHeader is null || MiniPlayerOverlay?.Visibility == Visibility.Visible) return;
+        if (width <= 0 || ShellHeader is null || _inMiniPlayer) return;
         bool wide = width >= 720;
         bool compact = width <= 470;
         bool stackedPlayer = !wide && !compact;

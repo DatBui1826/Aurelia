@@ -21,12 +21,14 @@ public sealed partial class MainWindow
             bool exclusive = _player.HasPlaybackSession && _player.Track?.OutputMode == PlaybackMode.Exclusive;
             float? volume = ready ? _player.SharedVolume : null;
             PlayerVolume.IsEnabled = CompactPlayerVolume.IsEnabled = volume is not null;
+            if (MiniPlayerVolume is not null) MiniPlayerVolume.IsEnabled = volume is not null;
             PlayerMuteButton.IsEnabled = volume is not null;
             if (volume is { } level)
             {
                 double percent = Math.Round(level * 100);
                 if (percent > 0) _lastNonZeroVolume = percent;
                 PlayerVolume.Value = CompactPlayerVolume.Value = percent;
+                if (MiniPlayerVolume is not null) MiniPlayerVolume.Value = percent;
                 PlayerVolumeText.Text = $"{percent:0}%";
                 PlayerMuteIcon.Glyph = percent <= 0 ? "\uE74F" : percent < 45 ? "\uE993" : "\uE767";
             }
@@ -40,6 +42,7 @@ public sealed partial class MainWindow
                 PlayerVolumeText.Text = "—";
                 PlayerMuteIcon.Glyph = "\uE767";
             }
+            if (MiniVolumeIcon is not null) MiniVolumeIcon.Glyph = PlayerMuteIcon.Glyph;
 
             string hint = exclusive
                 ? "Âm lượng do thiết bị điều khiển (WASAPI Exclusive)" : "Âm lượng Aurelia trong bộ trộn Windows";

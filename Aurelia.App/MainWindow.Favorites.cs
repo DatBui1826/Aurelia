@@ -40,10 +40,22 @@ public sealed partial class MainWindow
     {
         string? key = FavoriteKey;
         bool favorite = key is not null && _favorites?.Contains(key) == true;
-        PlayerFavorite.IsEnabled = !_savingFavorite && key is not null && _favorites is not null;
+        bool enabled = !_savingFavorite && key is not null && _favorites is not null;
+        string glyph = favorite ? "\uEB52" : "\uEB51";
+        var brush = GetThemeBrush(favorite ? "AureliaHeartBrush" : "AureliaMutedBrush");
+
+        PlayerFavorite.IsEnabled = enabled;
         PlayerFavorite.IsChecked = favorite;
-        FavoriteIcon.Glyph = favorite ? "\uEB52" : "\uEB51";
-        FavoriteIcon.Foreground = GetThemeBrush(favorite ? "AureliaHeartBrush" : "AureliaMutedBrush");
+        FavoriteIcon.Glyph = glyph;
+        FavoriteIcon.Foreground = brush;
+
+        if (MiniFavoriteButton is not null && MiniFavoriteIcon is not null)
+        {
+            MiniFavoriteButton.IsEnabled = enabled;
+            MiniFavoriteButton.IsChecked = favorite;
+            MiniFavoriteIcon.Glyph = glyph;
+            MiniFavoriteIcon.Foreground = brush;
+        }
     }
 
     private async void FavoriteClicked(object sender, RoutedEventArgs args)

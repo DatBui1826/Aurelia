@@ -1226,18 +1226,33 @@
         </Border>
 
         <Grid x:Name="MiniPlayerOverlay" Grid.RowSpan="4" Visibility="Collapsed"
-            Background="{ThemeResource AureliaBackgroundBrush}" RowDefinitions="Auto,*,Auto" Padding="14,6,14,12" RowSpacing="8">
-            <Grid x:Name="MiniPlayerTitleBar" ColumnDefinitions="*,Auto" Padding="0,2,46,0">
-                <TextBlock Text="Aurelia Mini" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
-                    Foreground="{ThemeResource AureliaMutedBrush}" />
-                <Button Grid.Column="1" Width="28" Height="28" Padding="0" CornerRadius="8"
+            Background="{ThemeResource AureliaBackgroundBrush}" RowDefinitions="Auto,*,Auto,Auto" Padding="12,6,12,10" RowSpacing="6">
+            <Grid x:Name="MiniPlayerTitleBar" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" Padding="0,0,44,0">
+                <Button x:Name="MiniSignalButton" Height="26" Padding="6,0" CornerRadius="8"
+                    Style="{StaticResource SubtleButtonStyle}" Click="ToggleOutputModeClicked"
+                    ToolTipService.ToolTip="Trạng thái tín hiệu (bấm để chuyển Exclusive / Shared)"
+                    AutomationProperties.Name="Chuyển đổi chế độ WASAPI Exclusive và Shared">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Ellipse x:Name="MiniSignalDot" Width="8" Height="8" Fill="{ThemeResource AureliaMutedBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="MiniArtistLabel" Text="{Binding Text, ElementName=NowArtist}" FontSize="11.5"
+                            MaxWidth="210" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaMutedBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="MiniPinButton" Grid.Column="2" Width="28" Height="28" Padding="0" CornerRadius="8"
+                    Style="{StaticResource SubtleButtonStyle}" Click="ToggleMiniPinClicked"
+                    ToolTipService.ToolTip="Đang ghim luôn nổi trên cùng (bấm để bỏ ghim)" AutomationProperties.Name="Ghim luôn nổi trên cùng">
+                    <FontIcon x:Name="MiniPinIcon" Glyph="&#xE840;" FontSize="12" Foreground="{ThemeResource AureliaAccentBrush}" />
+                </Button>
+                <Button x:Name="MiniExpandButton" Grid.Column="3" Width="28" Height="28" Padding="0" CornerRadius="8"
                     Style="{StaticResource SubtleButtonStyle}" Click="ToggleMiniPlayerClicked"
-                    ToolTipService.ToolTip="Thoát Mini Player" AutomationProperties.Name="Thoát Mini Player">
-                    <FontIcon Glyph="&#xEE47;" FontSize="12" />
+                    ToolTipService.ToolTip="Quay lại cửa sổ chính" AutomationProperties.Name="Quay lại cửa sổ chính">
+                    <FontIcon Glyph="&#xE740;" FontSize="12" />
                 </Button>
             </Grid>
-            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" VerticalAlignment="Center">
-                <Border Width="64" Height="64" CornerRadius="10" Background="{ThemeResource AureliaSurfaceBrush}"
+
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="11" VerticalAlignment="Center">
+                <Border Width="58" Height="58" CornerRadius="10" Background="{ThemeResource AureliaSurfaceBrush}"
                     BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1">
                     <Grid>
                         <SymbolIcon Symbol="Audio" Foreground="{ThemeResource AureliaAccentBrush}" />
@@ -1245,33 +1260,67 @@
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
-                    <TextBlock Text="{Binding Text, ElementName=TrackTitle}" FontSize="14" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding Text, ElementName=TrackTitle}" FontSize="14.5" FontWeight="SemiBold"
                         TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaTextBrush}" />
-                    <TextBlock Text="{Binding Text, ElementName=NowArtist}" FontSize="12"
-                        TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaMutedBrush}" />
-                    <TextBlock Text="{Binding Text, ElementName=PlayerSourceMode}" FontSize="11" FontFamily="Consolas"
-                        Foreground="{ThemeResource AureliaAccentBrush}" />
+                    <TextBlock x:Name="MiniCurrentLyric" Text="♪ Đang phát…" FontSize="12.5" FontWeight="SemiBold"
+                        TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AureliaActiveWordBrush}"
+                        Visibility="Collapsed" />
                 </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-                    <Button Style="{StaticResource SubtleButtonStyle}" Width="30" Height="30" Padding="0" CornerRadius="15"
+            </Grid>
+
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                <ToggleButton x:Name="MiniFavoriteButton" Width="32" Height="32" Padding="0" CornerRadius="16"
+                    Background="Transparent" BorderThickness="0" IsEnabled="False" Click="FavoriteClicked"
+                    ToolTipService.ToolTip="Thích bài hát (F)" AutomationProperties.Name="Thích bài hát">
+                    <FontIcon x:Name="MiniFavoriteIcon" Glyph="&#xEB51;" FontSize="15" />
+                </ToggleButton>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button Style="{StaticResource SubtleButtonStyle}" Width="32" Height="32" Padding="0" CornerRadius="16"
                         IsEnabled="{Binding IsEnabled, ElementName=PlayerPrevious}" Click="PreviousTrackClicked"
-                        ToolTipService.ToolTip="Bài trước">
+                        ToolTipService.ToolTip="Bài trước" AutomationProperties.Name="Bài trước">
                         <SymbolIcon Symbol="Previous" />
                     </Button>
                     <Button Width="36" Height="36" Padding="0" CornerRadius="18"
                         Background="{ThemeResource AureliaTextBrush}" Foreground="{ThemeResource AureliaOnAccentBrush}"
                         IsEnabled="{Binding IsEnabled, ElementName=PlayButton}" Click="PlayClicked"
-                        ToolTipService.ToolTip="Phát / Tạm dừng">
+                        ToolTipService.ToolTip="Phát / Tạm dừng" AutomationProperties.Name="Phát hoặc tạm dừng">
                         <SymbolIcon Symbol="{Binding Symbol, ElementName=PlaybackIcon}" />
                     </Button>
-                    <Button Style="{StaticResource SubtleButtonStyle}" Width="30" Height="30" Padding="0" CornerRadius="15"
+                    <Button Style="{StaticResource SubtleButtonStyle}" Width="32" Height="32" Padding="0" CornerRadius="16"
                         IsEnabled="{Binding IsEnabled, ElementName=PlayerNext}" Click="NextTrackClicked"
-                        ToolTipService.ToolTip="Bài tiếp theo">
+                        ToolTipService.ToolTip="Bài tiếp theo" AutomationProperties.Name="Bài tiếp theo">
                         <SymbolIcon Symbol="Next" />
                     </Button>
                 </StackPanel>
+                <Button x:Name="MiniVolumeButton" Grid.Column="2" Style="{StaticResource SubtleButtonStyle}"
+                    Width="32" Height="32" Padding="0" CornerRadius="16"
+                    ToolTipService.ToolTip="Âm lượng" AutomationProperties.Name="Âm lượng Mini Player">
+                    <FontIcon x:Name="MiniVolumeIcon" Glyph="&#xE767;" FontSize="14" />
+                    <Button.Flyout>
+                        <Flyout Placement="TopEdgeAlignedRight">
+                            <StackPanel Spacing="6" Width="170">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="Âm lượng" FontSize="12" Foreground="{ThemeResource AureliaMutedBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="MiniVolumeText" Text="{Binding Text, ElementName=PlayerVolumeText}"
+                                        FontSize="12" FontFamily="Consolas" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <Button Style="{StaticResource SubtleButtonStyle}" Width="30" Height="30" Padding="0"
+                                        IsEnabled="{Binding IsEnabled, ElementName=PlayerMuteButton}" Click="PlayerMuteClicked"
+                                        ToolTipService.ToolTip="Tắt / Bật tiếng">
+                                        <FontIcon Glyph="{Binding Glyph, ElementName=PlayerMuteIcon}" FontSize="14" />
+                                    </Button>
+                                    <Slider x:Name="MiniPlayerVolume" Grid.Column="1" Maximum="100" Value="100" IsEnabled="False"
+                                        VerticalAlignment="Center" ValueChanged="PlayerVolumeChanged"
+                                        AutomationProperties.Name="Âm lượng Mini Player" />
+                                </Grid>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
             </Grid>
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+
+            <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Text, ElementName=Elapsed}" FontSize="11" FontFamily="Consolas"
                     VerticalAlignment="Center" Foreground="{ThemeResource AureliaMutedBrush}" />
                 <ProgressBar Grid.Column="1" Minimum="0" Maximum="{Binding Maximum, ElementName=Timeline}"

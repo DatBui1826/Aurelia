@@ -407,6 +407,7 @@ public sealed partial class MainWindow
         PlainLyrics.Text = plain ?? "";
         PlainLyricsPanel.Visibility = string.IsNullOrWhiteSpace(plain) ? Visibility.Collapsed : Visibility.Visible;
         LyricsAutoScroll.IsEnabled = lyrics is not null;
+        UpdateMiniCurrentLyric(null);
         string displayStatus = estimatedFromPlain
             ? "Đồng bộ từng từ (ước lượng tự động)"
             : lyrics?.HasWordTiming == true
@@ -466,6 +467,11 @@ public sealed partial class MainWindow
                 {
                     _lyricsRows[active].SetCurrent(true);
                     _lyricsRows[active].SetWordPosition(wordPos, force: true);
+                    UpdateMiniCurrentLyric(_lyricsRows[active].Text);
+                }
+                else
+                {
+                    UpdateMiniCurrentLyric(null);
                 }
                 UpdateLyricsDepthOpacity(active, previousActive);
                 ScrollToActiveLyricsLine();
@@ -479,6 +485,14 @@ public sealed partial class MainWindow
         {
             _lyricsRows[active].SetWordPosition(wordPos);
         }
+    }
+
+    private void UpdateMiniCurrentLyric(string? lineText)
+    {
+        if (MiniCurrentLyric is null) return;
+        string clean = string.IsNullOrWhiteSpace(lineText) ? "" : lineText.Replace('\n', ' ').Trim();
+        MiniCurrentLyric.Text = clean;
+        MiniCurrentLyric.Visibility = clean.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateLyricsDepthOpacity(int active, int previousActive)

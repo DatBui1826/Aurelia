@@ -617,7 +617,13 @@ public sealed partial class MainWindow
             AudioSignalStatus.Resampled or AudioSignalStatus.Suspended => "AureliaSignalWarningBrush",
             _ => "AureliaMutedBrush"
         };
-        SidebarSignalDot.Fill = GetThemeBrush(dotBrushKey);
+        var dotBrush = GetThemeBrush(dotBrushKey);
+        SidebarSignalDot.Fill = dotBrush;
+        if (MiniSignalDot is not null) MiniSignalDot.Fill = dotBrush;
+        if (MiniSignalButton is not null)
+        {
+            ToolTipService.SetToolTip(MiniSignalButton, $"{PlayerOutputMode.Text} · Bấm để chuyển sang {toggleTarget}");
+        }
     }
 
     private async void AudioOutputClicked(object sender, RoutedEventArgs args)
