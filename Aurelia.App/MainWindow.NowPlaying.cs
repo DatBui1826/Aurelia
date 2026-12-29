@@ -27,7 +27,18 @@ public sealed partial class MainWindow
         (NowPlayingSection.Visibility == Visibility.Visible && NowTabs.SelectedItem == NowLyricsTab);
 
     private void OpenPlayerLyricsClicked(object sender, RoutedEventArgs args) => OpenPlayerInformation(sender, NowLyricsTab);
-    private void OpenPlayerQueueClicked(object sender, RoutedEventArgs args) => OpenPlayerInformation(sender, NowQueueTab);
+    private void OpenPlayerQueueClicked(object sender, RoutedEventArgs args)
+    {
+        CompactPlayerFlyout.Hide();
+        if (Shell.ActualWidth >= 780)
+        {
+            ToggleRightQueuePaneClicked(sender, args);
+        }
+        else
+        {
+            OpenPlayerInformation(sender, NowQueueTab);
+        }
+    }
 
     private bool CanShowSideLyrics => Shell.ActualWidth > 660 && SectionContent.Visibility == Visibility.Visible &&
         LibrarySection.Visibility == Visibility.Visible;
@@ -327,7 +338,6 @@ public sealed partial class MainWindow
                 {
                     NowCover.Source = cover;
                     NowAmbientArt.Source = ambient;
-                    GlobalAmbientArt.Source = ambient;
                     NowCoverPlaceholder.Visibility = Visibility.Collapsed;
                 }
             }

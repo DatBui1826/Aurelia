@@ -260,6 +260,184 @@ public sealed partial class MainWindow
 
     private void OpenSignalPathClicked(object sender, RoutedEventArgs args) => OpenPlayerInformation(sender, NowSignalTab);
 
+    private void ToggleOutputModeClicked(object sender, RoutedEventArgs args)
+    {
+        if (_busy || _closing || _driveCancellation is not null) return;
+        SetOutputPreference(!_player.PreferExclusive);
+    }
+
+    private void ShowAudioDetailsClicked(object sender, RoutedEventArgs args)
+    {
+        if (_player.Track is not { } track || sender is not FrameworkElement anchor) return;
+
+        var signal = AudioSignalPath.Describe(track, _player.HasPlaybackSession, _player.IsOutputSuspended);
+        string? filePath = _playingDriveName is null && _playingExploreSample is null ? _openedLyricsTrack?.AudioPath : null;
+        long? fileBytes = filePath is not null && File.Exists(filePath) ? new FileInfo(filePath).Length : null;
+        int? bitrateKbps = null;
+        if (fileBytes is { } bytes && track.Duration.TotalSeconds > 0.5)
+        {
+            bitrateKbps = (int)Math.Round(bytes * 8.0 / track.Duration.TotalSeconds / 1000.0);
+        }
+        string channels = track.Source.Channels switch
+        {
+            1 => "1 kênh (Mono)",
+            2 => "2 kênh (Stereo)",
+            _ => $"{track.Source.Channels} kênh"
+        };
+
+        var root = new StackPanel { Spacing = 10, Width = 336 };
+
+        var headerGrid = new Grid { ColumnSpacing = 8 };
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.Children.Add(new TextBlock
+        {
+            Text = "Chi tiết chất lượng âm thanh",
+            FontSize = 14.5,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        if (!string.IsNullOrWhiteSpace(track.Source.QualityBadge))
+        {
+            var badge = new Border
+            {
+                Padding = new Thickness(8, 2, 8, 2),
+                CornerRadius = new CornerRadius(6),
+                Background = GetThemeBrush("AureliaGlassPillBrush"),
+                BorderBrush = GetThemeBrush("AureliaBorderBrush"),
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = track.Source.QualityBadge,
+                    FontSize = 11,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = GetThemeBrush("AureliaAccentBrush")
+                }
+            };
+            Grid.SetColumn(badge, 1);
+            headerGrid.Children.Add(badge);
+        }
+        root.Children.Add(headerGrid);
+
+        void AddRow(Panel host, string label, string value, bool accent = false)
+        {
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                Foreground = GetThemeBrush("AureliaMutedBrush")
+            });
+            var val = new TextBlock
+            {
+                Text = value,
+                FontSize = 12.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = GetThemeBrush(accent ? "AureliaAccentBrush" : "AureliaTextBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                HorizontalTextAlignment = TextAlignment.Right
+            };
+            Grid.SetColumn(val, 1);
+            row.Children.Add(val);
+            host.Children.Add(row);
+        }
+
+        var specsCard = new Border
+        {
+            Padding = new Thickness(11, 9, 11, 9),
+            CornerRadius = new CornerRadius(10),
+            Background = GetThemeBrush("AureliaRailBrush"),
+            BorderBrush = GetThemeBrush("AureliaBorderBrush"),
+            BorderThickness = new Thickness(1)
+        };
+        var specsStack = new StackPanel { Spacing = 6 };
+        AddRow(specsStack, "Định dạng", track.Source.Encoding, accent: true);
+        AddRow(specsStack, "Độ phân giải", $"{track.Source.BitsPerSample} bit / {track.Source.SampleRate / 1000d:0.###} kHz");
+        AddRow(specsStack, "Kênh âm thanh", channels);
+        if (bitrateKbps is { } kbps)
+        {
+            AddRow(specsStack, "Bitrate", $"{kbps:N0} kbps");
+        }
+        if (fileBytes is { } size)
+        {
+            double mb = size / (1024d * 1024d);
+            AddRow(specsStack, "Dung lượng", $"{mb:0.##} MB · {FormatTime(track.Duration)}");
+        }
+        else
+        {
+            AddRow(specsStack, "Thời lượng", FormatTime(track.Duration));
+        }
+        specsCard.Child = specsStack;
+        root.Children.Add(specsCard);
+
+        var signalCard = new Border
+        {
+            Padding = new Thickness(11, 9, 11, 9),
+            CornerRadius = new CornerRadius(10),
+            Background = GetThemeBrush("AureliaRailBrush"),
+            BorderBrush = GetThemeBrush("AureliaBorderBrush"),
+            BorderThickness = new Thickness(1)
+        };
+        var signalStack = new StackPanel { Spacing = 5 };
+        signalStack.Children.Add(new TextBlock
+        {
+            Text = signal.Title,
+            FontSize = 12.5,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = GetThemeBrush(signal.Status switch
+            {
+                AudioSignalStatus.MatchingPcm => "AureliaSignalGoodBrush",
+                AudioSignalStatus.Dsp => "AureliaSignalDspBrush",
+                AudioSignalStatus.Resampled or AudioSignalStatus.Suspended => "AureliaSignalWarningBrush",
+                _ => "AureliaTextBrush"
+            })
+        });
+        foreach (var step in signal.Steps)
+        {
+            signalStack.Children.Add(new TextBlock
+            {
+                Text = $"• {step.Title}: {step.Detail}",
+                FontSize = 11.5,
+                Foreground = GetThemeBrush("AureliaMutedBrush"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+        signalCard.Child = signalStack;
+        root.Children.Add(signalCard);
+
+        if (!string.IsNullOrWhiteSpace(filePath))
+        {
+            root.Children.Add(new TextBlock
+            {
+                Text = filePath,
+                FontSize = 11,
+                Foreground = GetThemeBrush("AureliaMutedBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        }
+
+        var flyout = new Flyout
+        {
+            Content = root,
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight
+        };
+        var openAudioBtn = new Button
+        {
+            Content = "Mở cài đặt Âm thanh & EQ",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            CornerRadius = new CornerRadius(8)
+        };
+        openAudioBtn.Click += (_, _) =>
+        {
+            flyout.Hide();
+            ShowSection(AudioSection);
+        };
+        root.Children.Add(openAudioBtn);
+        flyout.ShowAt(anchor);
+    }
+
     private void PreferExclusiveClicked(object sender, RoutedEventArgs args) =>
         SetOutputPreference(ExclusiveCheck.IsChecked == true);
 
@@ -285,6 +463,11 @@ public sealed partial class MainWindow
                 UpdateOutputModeControls(!_closing && !_busy && _driveCancellation is null);
             }
         }
+        else if (!_closing)
+        {
+            _displayedSignal = null;
+            UpdateSignalPath(_player.Track);
+        }
     }
 
     private async Task RecoverExclusiveRuntimeErrorAsync(Exception error)
@@ -300,6 +483,7 @@ public sealed partial class MainWindow
         {
             AudioOutputButton.IsEnabled = ready;
             SignalProbeButton.IsEnabled = ready;
+            PlayerSignalButton.IsEnabled = ready;
             ExclusiveCheck.IsEnabled = ready;
             SignalModeSelector.IsEnabled = ready;
             ExclusiveCheck.IsChecked = _player.PreferExclusive;
@@ -344,14 +528,19 @@ public sealed partial class MainWindow
         SignalFallback.Message = path.Fallback ?? "";
         SignalFallback.IsOpen = path.Fallback is not null;
         SignalSteps.ItemsSource = path.Steps;
-        PlayerOutputMode.Text = path.ChipLabel;
+        PlayerOutputMode.Text = state.track is null
+            ? (_player.PreferExclusive ? "Exclusive" : "Shared")
+            : !state.HasPlaybackSession && _player.PreferExclusive != (state.track.OutputMode == PlaybackMode.Exclusive)
+                ? (_player.PreferExclusive ? "Exclusive" : "Shared")
+                : path.ChipLabel;
         SignalGoodIcon.Visibility = path.Status == AudioSignalStatus.MatchingPcm ? Visibility.Visible : Visibility.Collapsed;
         SignalDspIcon.Visibility = path.Status == AudioSignalStatus.Dsp ? Visibility.Visible : Visibility.Collapsed;
         SignalWarningIcon.Visibility = path.Status is AudioSignalStatus.Resampled or AudioSignalStatus.Suspended ? Visibility.Visible : Visibility.Collapsed;
         SignalNeutralIcon.Visibility = SignalGoodIcon.Visibility == Visibility.Visible || SignalDspIcon.Visibility == Visibility.Visible ||
             SignalWarningIcon.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        ToolTipService.SetToolTip(PlayerSignalButton, $"{path.ChipLabel} · {path.Detail}");
-        AutomationProperties.SetName(PlayerSignalButton, $"Xem đường tín hiệu âm thanh · {path.Title}");
+        string toggleTarget = _player.PreferExclusive ? "WASAPI Shared" : "WASAPI Exclusive (Bit-perfect)";
+        ToolTipService.SetToolTip(PlayerSignalButton, $"Bấm để chuyển sang {toggleTarget} · {path.Detail}");
+        AutomationProperties.SetName(PlayerSignalButton, $"Chế độ {PlayerOutputMode.Text}. Bấm để chuyển sang {toggleTarget}");
         FormatDetails.Text = string.Join('\n', path.Steps.Select(step => $"{step.Title} · {step.Detail}"));
 
         string deviceName = state.track?.OutputDeviceName ?? "Thiết bị mặc định của Windows";

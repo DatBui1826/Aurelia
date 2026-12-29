@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     {
         if (VisualizerLayer is null) return;
         VisualizerLayer.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        GlobalAmbientArt.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        GlobalAmbientArt.Visibility = Visibility.Collapsed;
         GlobalVeil.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
         UpdatePlayerBarGlass(active);
         if (active)

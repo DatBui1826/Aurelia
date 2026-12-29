@@ -9,7 +9,7 @@
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="FocusGlobalSearch" />
         </Grid.KeyboardAccelerators>
-        <Image x:Name="GlobalAmbientArt" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0.34" IsHitTestVisible="False" />
+        <Image x:Name="GlobalAmbientArt" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False" />
         <Grid x:Name="VisualizerLayer" Grid.RowSpan="4" Visibility="Collapsed" IsHitTestVisible="False" Background="#FF0C0912">
             <Canvas x:Name="VisualizerCanvas" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                 <Ellipse x:Name="VisualizerOrb0" Width="640" Height="640" RenderTransformOrigin="0.5,0.5">
@@ -860,17 +860,23 @@
             <Border x:Name="RightQueuePane" Grid.Column="2" Grid.RowSpan="2" Width="284" Visibility="Collapsed"
                 Background="{ThemeResource AureliaQueueBrush}" BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="1,0,0,0">
                 <Grid RowDefinitions="Auto,*">
-                    <Grid Padding="14,12" ColumnDefinitions="*,Auto" BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="0,0,0,1">
+                    <Grid x:Name="RightQueueHeader" Padding="14,12" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6"
+                        BorderBrush="{ThemeResource AureliaBorderBrush}" BorderThickness="0,0,0,1">
                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <TextBlock Text="Tiếp theo" FontSize="14" FontWeight="SemiBold" />
                             <TextBlock x:Name="RightQueueCount" Text="0" FontSize="12" FontFamily="Consolas"
                                 VerticalAlignment="Center" Foreground="{ThemeResource AureliaMutedBrush}" />
                         </StackPanel>
-                        <Border Grid.Column="1" Padding="8,3" CornerRadius="6" Background="#24E5884B"
+                        <Border Grid.Column="1" Padding="7,3" CornerRadius="6" Background="#24E5884B"
                             BorderBrush="#66E5884B" BorderThickness="1" VerticalAlignment="Center">
                             <TextBlock Text="● Gapless" FontSize="11" FontFamily="Consolas"
                                 Foreground="{ThemeResource AureliaAccentBrush}" />
                         </Border>
+                        <Button Grid.Column="2" Width="26" Height="26" Padding="0" CornerRadius="7"
+                            Style="{StaticResource SubtleButtonStyle}" Click="CloseRightQueuePaneClicked"
+                            ToolTipService.ToolTip="Đóng hàng đợi" AutomationProperties.Name="Đóng hàng đợi">
+                            <FontIcon Glyph="&#xE711;" FontSize="11" />
+                        </Button>
                     </Grid>
                     <Grid Grid.Row="1" Padding="8">
                         <TextBlock x:Name="RightQueueEmpty" Text="Hàng đợi đang trống. Chọn một bài hát để phát liên tiếp."
@@ -1224,14 +1230,14 @@
                 <StackPanel x:Name="PlayerShortcuts" Grid.Column="3" Orientation="Horizontal" Spacing="4"
                     HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button x:Name="PlayerSourceSignal" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="7,4"
-                        AutomationProperties.Name="Xem định dạng nguồn" Click="OpenSignalPathClicked" Visibility="Collapsed">
+                        AutomationProperties.Name="Xem chi tiết chất lượng file nhạc" Click="ShowAudioDetailsClicked" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <FontIcon Glyph="&#xE950;" FontSize="16" />
                             <TextBlock x:Name="PlayerSourceMode" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="PlayerSignalButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="8,4"
-                        AutomationProperties.Name="Xem đường tín hiệu âm thanh" Click="OpenSignalPathClicked">
+                        AutomationProperties.Name="Chuyển đổi chế độ WASAPI Exclusive và Shared" Click="ToggleOutputModeClicked">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Grid Width="18" VerticalAlignment="Center">
                                 <FontIcon x:Name="SignalNeutralIcon" Glyph="&#xE946;" FontSize="17" />
@@ -1252,8 +1258,9 @@
                         Click="ToggleSideLyricsClicked">
                         <SymbolIcon Symbol="ClosedCaption" />
                     </Button>
-                    <Button Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="8,4"
-                        AutomationProperties.Name="Xem hàng đợi" ToolTipService.ToolTip="Xem hàng đợi" Click="OpenPlayerQueueClicked">
+                    <Button x:Name="PlayerQueueButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="36" Padding="8,4"
+                        AutomationProperties.Name="Ẩn hoặc hiện hàng đợi bên phải" ToolTipService.ToolTip="Hàng đợi Tiếp theo"
+                        Click="ToggleRightQueuePaneClicked">
                         <SymbolIcon Symbol="List" />
                     </Button>
                     <DropDownButton x:Name="SleepTimerButton" MinHeight="36" Padding="8,4"

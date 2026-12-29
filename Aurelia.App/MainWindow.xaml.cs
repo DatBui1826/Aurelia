@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private Exception? _lastPlaybackError;
     private bool _sidebarCollapsed;
     private bool _userHidRightQueue;
+    private bool _showNowPlayingQueue;
 
     public MainWindow()
     {
@@ -136,7 +137,12 @@ public sealed partial class MainWindow : Window
     {
         if (NowPlayingSection.Visibility == Visibility.Visible)
         {
-            NowTabs.SelectedItem = NowTabs.SelectedItem == NowQueueTab ? NowLyricsTab : NowQueueTab;
+            _showNowPlayingQueue = !_showNowPlayingQueue;
+            if (NowTabs.SelectedItem == NowQueueTab)
+            {
+                NowTabs.SelectedItem = NowLyricsTab;
+            }
+            UpdateRightQueueVisibility();
             return;
         }
         if (SideLyrics.Visibility == Visibility.Visible)
@@ -147,6 +153,19 @@ public sealed partial class MainWindow : Window
             return;
         }
         _userHidRightQueue = RightQueuePane.Visibility == Visibility.Visible;
+        UpdateRightQueueVisibility();
+    }
+
+    private void CloseRightQueuePaneClicked(object sender, RoutedEventArgs args)
+    {
+        if (NowPlayingSection.Visibility == Visibility.Visible)
+        {
+            _showNowPlayingQueue = false;
+        }
+        else
+        {
+            _userHidRightQueue = true;
+        }
         UpdateRightQueueVisibility();
     }
 
@@ -161,13 +180,22 @@ public sealed partial class MainWindow : Window
     {
         if (RightQueuePane is null || Shell is null) return;
         bool nowPlaying = NowPlayingSection.Visibility == Visibility.Visible;
-        bool canShow = !nowPlaying && SideLyrics.Visibility != Visibility.Visible &&
-            !_userHidRightQueue && Shell.ActualWidth >= 1060;
-        RightQueuePane.Visibility = canShow ? Visibility.Visible : Visibility.Collapsed;
-        if (ToggleQueuePaneButton is not null)
+        bool canShow = nowPlaying
+            ? _showNowPlayingQueue && Shell.ActualWidth >= 780
+            : SideLyrics.Visibility != Visibility.Visible && !_userHidRightQueue && Shell.ActualWidth >= 1060;
+
+        RightQueuePane.Width = nowPlaying ? 248 : 284;
+        if (RightQueueHeader is not null)
         {
-            ToggleQueuePaneButton.Background = canShow ? GetThemeBrush("AureliaNavActiveBrush") : null;
+            RightQueueHeader.Padding = nowPlaying
+                ? new Thickness(14, 42, 10, 10)
+                : new Thickness(14, 12, 10, 12);
         }
+        RightQueuePane.Visibility = canShow ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumnSpan(NowPlayingSection, nowPlaying && canShow ? 2 : 3);
+        var activeBg = canShow ? GetThemeBrush("AureliaNavActiveBrush") : null;
+        if (ToggleQueuePaneButton is not null) ToggleQueuePaneButton.Background = activeBg;
+        if (PlayerQueueButton is not null) PlayerQueueButton.Background = activeBg;
         if (canShow) UpdateNowQueue();
     }
 
@@ -670,7 +698,7 @@ public sealed partial class MainWindow : Window
             TrackSource.Text = _playingExploreSample is { } sample ? $"{sample.Artist} · Nghe thử 30 giây" :
                 $"{track.Source.Encoding} · {track.Source.BitsPerSample} bit / {track.Source.SampleRate / 1000d:0.###} kHz";
             PlayerSourceMode.Text = $"{track.Source.Encoding} {track.Source.BitsPerSample}/{track.Source.SampleRate / 1000d:0.###}";
-            ToolTipService.SetToolTip(PlayerSourceSignal, TrackSource.Text);
+            ToolTipService.SetToolTip(PlayerSourceSignal, $"Bấm để xem chi tiết chất lượng · {TrackSource.Text}");
         }
         UpdatePlayerFormatDisplay(Shell.ActualWidth);
         UpdateSignalPath(track);
