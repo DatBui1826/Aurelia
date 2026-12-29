@@ -341,6 +341,7 @@ public sealed partial class MainWindow
                     NowCover.Source = cover;
                     NowAmbientArt.Source = ambient;
                     NowCoverPlaceholder.Visibility = Visibility.Collapsed;
+                    SyncTrayPopover();
                 }
             }
             else

@@ -828,6 +828,7 @@ public sealed partial class MainWindow : Window
         UpdateSmtcState(PlaybackIcon.Symbol == Symbol.Pause, track is not null);
         if (track is not null) _ = UpdateSmtcMetadataAsync(TrackTitle.Text, null, null, null);
         UpdateEnabled();
+        SyncTrayPopover();
     }
 
     private PlaybackSnapshot? UpdatePosition()
@@ -865,6 +866,7 @@ public sealed partial class MainWindow : Window
             UpdateLyricsPosition(snapshot.Position, snapshot.IsPlaying);
             UpdateNowQueue();
             UpdateSmtcState(snapshot.IsPlaying, _player.Track is not null);
+            SyncTrayPopover();
             if (_sleepDeadline is not null) UpdateSleepTimerDisplay();
             if (snapshot.Error is not null && snapshot.Error != _lastPlaybackError)
             {

@@ -13,7 +13,8 @@ internal sealed record SessionState(
     int ReplayGainMode = 0,
     bool PreferExclusive = false,
     bool SidebarCollapsed = false,
-    bool HideRightQueue = false);
+    bool HideRightQueue = false,
+    bool MinimizeToTrayOnClose = true);
 
 internal static class SessionStateStore
 {

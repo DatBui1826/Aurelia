@@ -56,6 +56,7 @@ public sealed partial class MainWindow
             MiniFavoriteIcon.Glyph = glyph;
             MiniFavoriteIcon.Foreground = brush;
         }
+        SyncTrayPopover();
     }
 
     private async void FavoriteClicked(object sender, RoutedEventArgs args)

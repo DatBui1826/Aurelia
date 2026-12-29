@@ -61,6 +61,7 @@ public sealed partial class MainWindow
         {
             _updatingVolume = false;
         }
+        SyncTrayPopover();
     }
 
     private void PlayerMuteClicked(object sender, RoutedEventArgs args)

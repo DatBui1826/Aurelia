@@ -19,6 +19,9 @@ public sealed partial class MainWindow
         _showRemainingTime = _sessionState.ShowRemainingTime;
         _sidebarCollapsed = _sessionState.SidebarCollapsed;
         _userHidRightQueue = _sessionState.HideRightQueue;
+        _minimizeToTrayOnClose = _sessionState.MinimizeToTrayOnClose;
+        if (MinimizeToTrayItem is not null) MinimizeToTrayItem.IsChecked = _minimizeToTrayOnClose;
+        if (_minimizeToTrayOnClose) EnsureTrayIcon();
         _player.SetPreferExclusive(_sessionState.PreferExclusive);
         if (!string.IsNullOrWhiteSpace(_sessionState.PreferredDeviceId))
         {
@@ -81,7 +84,8 @@ public sealed partial class MainWindow
             ReplayGainMode: (int)_replayGainMode,
             PreferExclusive: _player.PreferExclusive,
             SidebarCollapsed: _sidebarCollapsed,
-            HideRightQueue: _userHidRightQueue);
+            HideRightQueue: _userHidRightQueue,
+            MinimizeToTrayOnClose: _minimizeToTrayOnClose);
         SessionStateStore.Save(SessionStateFile, _sessionState);
     }
 }

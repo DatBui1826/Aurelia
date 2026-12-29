@@ -37,6 +37,7 @@ $relBin = Join-Path $repo "Aurelia.App\bin\x64\Release\net10.0-windows10.0.19041
 Copy-Item `
     (Join-Path $relBin "App.xbf"), `
     (Join-Path $relBin "MainWindow.xbf"), `
+    (Join-Path $relBin "TrayPopoverWindow.xbf"), `
     (Join-Path $relBin "EqualizerResponseGraph.xbf"), `
     (Join-Path $relBin "Aurelia.App.pri") `
     -Destination $OutputDir -Force

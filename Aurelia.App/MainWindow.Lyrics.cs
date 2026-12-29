@@ -493,6 +493,7 @@ public sealed partial class MainWindow
         string clean = string.IsNullOrWhiteSpace(lineText) ? "" : lineText.Replace('\n', ' ').Trim();
         MiniCurrentLyric.Text = clean;
         MiniCurrentLyric.Visibility = clean.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SyncTrayPopover();
     }
 
     private void UpdateLyricsDepthOpacity(int active, int previousActive)

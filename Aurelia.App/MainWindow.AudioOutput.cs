@@ -624,6 +624,7 @@ public sealed partial class MainWindow
         {
             ToolTipService.SetToolTip(MiniSignalButton, $"{PlayerOutputMode.Text} · Bấm để chuyển sang {toggleTarget}");
         }
+        SyncTrayPopover();
     }
 
     private async void AudioOutputClicked(object sender, RoutedEventArgs args)
